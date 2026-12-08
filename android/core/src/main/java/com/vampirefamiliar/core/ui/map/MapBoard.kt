@@ -56,6 +56,13 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import kotlin.math.floor
+import kotlin.math.ceil
+import com.vampirefamiliar.core.data.detailLevels
+import com.vampirefamiliar.core.data.MapTile
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -125,6 +132,8 @@ fun MapBoard(
     onLocationTap: (MapLocation) -> Unit = {},
     /** Drawn above everything for the selected token (the radial menu), at its screen position. */
     selectedOverlay: (@Composable (BoardToken, Offset) -> Unit)? = null,
+    /** Recortes de detalle (ver MapTile): se cargan los visibles al acercar. */
+    loadTile: suspend (MapTile) -> ImageBitmap? = { null },
     modifier: Modifier = Modifier,
 ) {
     val density = LocalDensity.current
@@ -146,6 +155,43 @@ fun MapBoard(
         fun metersToPx(m: Double) = (m / mpp).toFloat() * scale
 
         LaunchedEffect(image) { scale = fit; offset = Offset((w - image.width * fit) / 2, (h - image.height * fit) / 2) }
+
+        // Detalle: con la imagen ampliada más de ~1,15× se usan recortes con el doble (o 4×) de resolución.
+        val levels = map.detailLevels
+        val tiles = remember(map.imagePath) { mutableStateMapOf<MapTile, ImageBitmap>() }
+        val recent = remember(map.imagePath) { ArrayDeque<MapTile>() }
+        val wanted by remember(map.imagePath, levels) {
+            derivedStateOf {
+                if (levels == 0) return@derivedStateOf emptyList<MapTile>()
+                val level = when {
+                    scale <= 1.15f -> 0
+                    scale <= 2.3f -> 1
+                    else -> 2
+                }.coerceAtMost(levels)
+                if (level == 0) return@derivedStateOf emptyList<MapTile>()
+                val n = 1 shl level
+                val tw = image.width.toFloat() / n
+                val th = image.height.toFloat() / n
+                val x0 = ((-offset.x / scale) / tw).toInt().coerceIn(0, n - 1)
+                val x1 = (((w - offset.x) / scale) / tw).toInt().coerceIn(0, n - 1)
+                val y0 = ((-offset.y / scale) / th).toInt().coerceIn(0, n - 1)
+                val y1 = (((h - offset.y) / scale) / th).toInt().coerceIn(0, n - 1)
+                (y0..y1).flatMap { y -> (x0..x1).map { x -> MapTile(level, x, y) } }
+            }
+        }
+        LaunchedEffect(wanted) {
+            for (t in wanted) {
+                if (t in tiles) { recent.remove(t); recent.addLast(t); continue }
+                val bmp = loadTile(t) ?: continue
+                tiles[t] = bmp
+                recent.addLast(t)
+                // Pocas en memoria: cada recorte pesa lo mismo que la imagen completa.
+                while (recent.size > 10) {
+                    val old = recent.firstOrNull { it !in wanted } ?: break
+                    recent.remove(old); tiles.remove(old)
+                }
+            }
+        }
 
         // Background: image, pan/zoom, tap to deselect, long-press for master tools.
         Canvas(
@@ -169,6 +215,21 @@ fun MapBoard(
                 dstOffset = IntOffset(offset.x.roundToInt(), offset.y.roundToInt()),
                 dstSize = IntSize((image.width * scale).roundToInt(), (image.height * scale).roundToInt()),
             )
+            // Los recortes de menor nivel quedan debajo mientras bajan los de más detalle.
+            tiles.entries.sortedBy { it.key.level }.forEach { (t, bmp) ->
+                val n = 1 shl t.level
+                val tw = image.width * scale / n
+                val th = image.height * scale / n
+                val left = offset.x + t.x * tw
+                val top = offset.y + t.y * th
+                if (left > size.width || top > size.height || left + tw < 0 || top + th < 0) return@forEach
+                drawImage(
+                    bmp,
+                    dstOffset = IntOffset(floor(left).toInt(), floor(top).toInt()),
+                    dstSize = IntSize(ceil(tw).toInt() + 1, ceil(th).toInt() + 1),
+                    filterQuality = FilterQuality.Medium,
+                )
+            }
         }
 
         // Movement rings while a token is held.

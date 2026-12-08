@@ -2,6 +2,12 @@ package com.vampirefamiliar.core.ui.map
 
 import com.vampirefamiliar.core.data.friendly
 import android.graphics.BitmapFactory
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
+import com.vampirefamiliar.core.data.tilePath
+import com.vampirefamiliar.core.data.MapTile
+import android.util.Log
+import android.graphics.Bitmap
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.lifecycle.ViewModel
@@ -85,6 +91,15 @@ class SessionViewModel(
         }.onSuccess { s -> _state.value = s }
             .onFailure { e -> _state.update { it.copy(loading = false, message = e.friendly()) } }
     }
+
+    /** Recorte de detalle del mapa, en RGB_565 para que pese la mitad (no hay transparencia). */
+    suspend fun tile(map: MapRow, t: MapTile): ImageBitmap? = runCatching {
+        val bytes = maps.image(map.tilePath(t))
+        withContext(Dispatchers.Default) {
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.RGB_565 })
+                ?.asImageBitmap()
+        }
+    }.onFailure { Log.w("VF", "tile $t", it) }.getOrNull()
 
     fun select(id: String?) = _state.update { it.copy(selectedId = id) }
     fun consumeMessage() = _state.update { it.copy(message = null) }

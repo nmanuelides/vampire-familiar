@@ -11,6 +11,9 @@ import io.github.jan.supabase.realtime.channel
 import io.github.jan.supabase.realtime.postgresChangeFlow
 import io.github.jan.supabase.realtime.realtime
 import io.github.jan.supabase.storage.storage
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -81,6 +84,14 @@ class ChronicleRepository {
     }
 }
 
+/** Recorte de detalle: nivel 1 = grilla 2×2, nivel 2 = 4×4 (ver captureWithDetail). */
+data class MapTile(val level: Int, val x: Int, val y: Int)
+
+/** Niveles de detalle de un mapa: van en el nombre del archivo ("<id>@2.jpg"), así no hace falta otra columna. */
+val MapRow.detailLevels: Int get() = Regex("""@(\d)\.jpg$""").find(imagePath)?.groupValues?.get(1)?.toInt() ?: 0
+
+fun MapRow.tilePath(t: MapTile) = imagePath.removeSuffix(".jpg") + "/${t.level}-${t.x}-${t.y}.jpg"
+
 class MapRepository {
     private val table get() = Backend.client.from("vf_maps")
     private val bucket get() = Backend.client.storage.from("maps")
@@ -91,11 +102,17 @@ class MapRepository {
 
     suspend fun get(id: String): MapRow? = table.select { filter { eq("id", id) } }.decodeSingleOrNull()
 
-    suspend fun create(row: MapRow, jpeg: ByteArray): MapRow {
-        val path = "${row.chronicleId}/${UUID.randomUUID()}.jpg"
+    suspend fun create(row: MapRow, jpeg: ByteArray, levels: Int = 0, tiles: Map<MapTile, ByteArray> = emptyMap()): MapRow {
+        val path = "${row.chronicleId}/${UUID.randomUUID()}" + (if (levels > 0) "@$levels" else "") + ".jpg"
+        val saved = row.copy(imagePath = path)
         bucket.upload(path, jpeg) { upsert = true }
         imageCache[path] = jpeg
-        return table.insert(row.copy(imagePath = path)) { select() }.decodeSingle()
+        coroutineScope {
+            tiles.entries.chunked(4).forEach { chunk ->
+                chunk.map { (t, bytes) -> async { bucket.upload(saved.tilePath(t), bytes) { upsert = true } } }.awaitAll()
+            }
+        }
+        return table.insert(saved) { select() }.decodeSingle()
     }
 
     suspend fun image(path: String): ByteArray = imageCache[path] ?: bucket.downloadAuthenticated(path).also { imageCache[path] = it }
@@ -110,7 +127,11 @@ class MapRepository {
 
     suspend fun delete(map: MapRow) {
         table.delete { filter { eq("id", map.id!!) } }
-        runCatching { bucket.delete(map.imagePath) }
+        val tiles = (1..map.detailLevels).flatMap { l ->
+            val n = 1 shl l
+            (0 until n).flatMap { y -> (0 until n).map { x -> map.tilePath(MapTile(l, x, y)) } }
+        }
+        runCatching { bucket.delete(listOf(map.imagePath) + tiles) }
     }
 }
 

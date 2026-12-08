@@ -145,31 +145,30 @@ private fun MapCaptureScreen(chronicleId: String, repo: MapRepository, onDone: (
     var trigger by remember { mutableIntStateOf(0) }
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    var progress by remember { mutableStateOf<String?>(null) }
     BackHandler(enabled = !saving, onBack = onDone)
 
-    fun save(bmp: Bitmap, bounds: LatLngBounds) {
-        val ne = bounds.northeast
-        val sw = bounds.southwest
+    fun save(capture: Capture) {
+        val ne = capture.bounds.northeast
+        val sw = capture.bounds.southwest
         val midLat = (ne.latitude + sw.latitude) / 2
         val out = FloatArray(1)
         Location.distanceBetween(midLat, sw.longitude, midLat, ne.longitude, out)
         val width = out[0].toDouble()
         Location.distanceBetween(sw.latitude, sw.longitude, ne.latitude, sw.longitude, out)
         val height = out[0].toDouble()
+        progress = "Guardando…"
         scope.launch {
             runCatching {
-                val jpeg = withContext(Dispatchers.Default) {
-                    ByteArrayOutputStream().use { bmp.compress(Bitmap.CompressFormat.JPEG, 90, it); it.toByteArray() }
-                }
                 repo.create(
                     MapRow(
                         chronicleId = chronicleId, name = name.ifBlank { "Mapa ${java.text.DateFormat.getDateInstance().format(java.util.Date())}" },
                         imagePath = "", north = ne.latitude, south = sw.latitude, east = ne.longitude, west = sw.longitude,
                         widthM = width, heightM = height,
                     ),
-                    jpeg,
+                    capture.base, capture.levels, capture.tiles,
                 )
-            }.onSuccess { onDone() }.onFailure { error = "No se pudo guardar: ${it.friendly()}"; saving = false }
+            }.onSuccess { onDone() }.onFailure { error = "No se pudo guardar: ${it.friendly()}"; saving = false; progress = null }
         }
     }
 
@@ -180,13 +179,15 @@ private fun MapCaptureScreen(chronicleId: String, repo: MapRepository, onDone: (
             properties = MapProperties(mapType = MapType.SATELLITE),
             uiSettings = MapUiSettings(
                 rotationGesturesEnabled = false, tiltGesturesEnabled = false, compassEnabled = false,
+                scrollGesturesEnabled = !saving, zoomGesturesEnabled = !saving,
                 zoomControlsEnabled = false, mapToolbarEnabled = false, myLocationButtonEnabled = false,
             ),
         ) {
             MapEffect(trigger) { map ->
                 if (trigger == 0) return@MapEffect
-                val bounds = map.projection.visibleRegion.latLngBounds
-                map.snapshot { bmp -> if (bmp != null) save(bmp, bounds) else { error = "No se pudo capturar"; saving = false } }
+                runCatching { map.captureWithDetail { done, total -> progress = "Capturando detalle $done/$total" } }
+                    .onSuccess(::save)
+                    .onFailure { error = it.message ?: "No se pudo capturar"; saving = false; progress = null }
             }
         }
         // Frame corners so it reads as "this is what gets captured".
@@ -218,8 +219,8 @@ private fun MapCaptureScreen(chronicleId: String, repo: MapRepository, onDone: (
             error?.let {
                 Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.background(Palette.Abyss.copy(alpha = 0.85f)).padding(8.dp))
             }
-            GothicButton(onClick = { saving = true; error = null; trigger++ }, enabled = !saving, modifier = Modifier.size(width = 220.dp, height = 56.dp)) {
-                Text(if (saving) "Guardando…" else "Capturar")
+            GothicButton(onClick = { saving = true; error = null; trigger++ }, enabled = !saving, modifier = Modifier.size(width = 300.dp, height = 56.dp)) {
+                Text(if (saving) progress ?: "Capturando…" else "Capturar")
             }
         }
     }
