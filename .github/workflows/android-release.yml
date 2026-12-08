@@ -1,12 +1,10 @@
+# Respaldo en la nube: lo normal es publicar desde la PC con android/publish.ps1 (más rápido).
 # Arma las dos apps Android (Narrador y Jugador), las firma con la clave de los secrets y las
 # publica como un GitHub Release `android-<cantidad de commits>`. Las apps instaladas consultan
 # los releases al abrirse (o con "Buscar actualizaciones") y ofrecen instalar el APK nuevo.
 name: Android release
 
 on:
-  push:
-    branches: [main, android-revamp]
-    paths: ["android/**", ".github/workflows/android-release.yml"]
   workflow_dispatch:
 
 permissions:
