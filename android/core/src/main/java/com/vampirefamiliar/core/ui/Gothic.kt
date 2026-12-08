@@ -205,7 +205,9 @@ fun GothicPanel(
     glow: Float = 0f,
     content: @Composable BoxScope.() -> Unit,
 ) {
-    Box(modifier.drawBehind { ornateFrame(crest, glow) }.padding(18.dp), content = content)
+    Box(modifier.drawBehind { ornateFrame(crest, glow) }.padding(18.dp)) {
+        CompositionLocalProvider(LocalContentColor provides Palette.Bone) { content() }
+    }
 }
 
 /* ---------- Fondo animado ---------- */

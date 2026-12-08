@@ -28,7 +28,8 @@ android {
         targetSdk = 36
         versionCode = commitCount
         versionName = "0.$commitCount"
-        manifestPlaceholders["MAPS_API_KEY"] = secrets.getProperty("MAPS_API_KEY", "")
+        val mapsKey = secrets.getProperty("MAPS_API_KEY", "").ifBlank { System.getenv("MAPS_API_KEY").orEmpty() }
+        manifestPlaceholders["MAPS_API_KEY"] = mapsKey
     }
     signingConfigs {
         create("release") {
