@@ -51,17 +51,34 @@ class EnemiesViewModel(
     fun setSpec(spec: EnemySpec) = _state.update { it.copy(spec = spec) }
     fun setCount(n: Int) = _state.update { it.copy(count = n.coerceIn(1, 8)) }
 
-    fun generate() = _state.update { s -> s.copy(drafts = List(s.count) { EnemyGenerator.generate(s.spec) } + s.drafts) }
+    fun generate() = _state.update { s -> s.copy(drafts = batch(s, s.spec) + s.drafts) }
 
-    fun fromTemplate(t: EnemyTemplate) = _state.update { s ->
-        s.copy(spec = t.spec, drafts = List(s.count) { EnemyGenerator.generate(t.spec) } + s.drafts)
+    fun fromTemplate(t: EnemyTemplate) = _state.update { s -> s.copy(spec = t.spec, drafts = batch(s, t.spec) + s.drafts) }
+
+    /** Nombres ya usados: los generados sin guardar y los guardados. */
+    private fun usedNames(s: EnemiesState) = (s.drafts.map { it.name } + s.saved.map { it.sheet.name }).toMutableSet()
+
+    private fun batch(s: EnemiesState, spec: EnemySpec): List<Character> {
+        val used = usedNames(s)
+        return List(s.count) { unique(spec, used) }
+    }
+
+    /** Genera hasta que el nombre no se repita (y lo reserva en [used]). */
+    private fun unique(spec: EnemySpec, used: MutableSet<String>): Character {
+        var c = EnemyGenerator.generate(spec)
+        repeat(30) { if (c.name !in used) return c.also { used += it.name }; c = EnemyGenerator.generate(spec) }
+        // Muy improbable: se numera para que igual se distinga.
+        val base = c.name
+        val name = generateSequence(2) { it + 1 }.map { "$base $it" }.first { it !in used }
+        return c.copy(name = name).also { used += name }
     }
 
     /** Vuelve a tirar uno conservando clan, rol y poder elegidos (o los de su plantilla). */
     fun reroll(index: Int) = _state.update { s ->
         val old = s.drafts.getOrNull(index) ?: return@update s
         val spec = s.spec.copy(clan = s.spec.clan ?: old.clan, concept = old.concept)
-        s.copy(drafts = s.drafts.toMutableList().also { it[index] = EnemyGenerator.generate(spec) })
+        val used = usedNames(s).apply { remove(old.name) }
+        s.copy(drafts = s.drafts.toMutableList().also { it[index] = unique(spec, used) })
     }
 
     fun discard(index: Int) = _state.update { s -> s.copy(drafts = s.drafts.filterIndexed { i, _ -> i != index }) }

@@ -67,9 +67,12 @@ import java.util.UUID
 fun rememberSessionViewModel(sessionId: String, isMaster: Boolean): SessionViewModel =
     viewModel(key = "session-$sessionId") { SessionViewModel(sessionId, isMaster) }
 
-/** Tablet: control panel on the left, live board on the right. */
+/**
+ * Tablet: control panel on the left, live board on the right. With [prepMap] it prepares that map
+ * outside the game (no code, combat or publishing); what's placed is copied when the map is used.
+ */
 @Composable
-fun MasterSessionScreen(sessionId: String, onNewSession: () -> Unit) {
+fun MasterSessionScreen(sessionId: String, onNewSession: () -> Unit = {}, prepMap: String? = null, onClose: () -> Unit = {}) {
     val vm = rememberSessionViewModel(sessionId, isMaster = true)
     val state by vm.state.collectAsState()
     val snackbar = remember { SnackbarHostState() }
@@ -80,7 +83,18 @@ fun MasterSessionScreen(sessionId: String, onNewSession: () -> Unit) {
 
     Row(Modifier.fillMaxSize()) {
         Column(Modifier.width(340.dp).fillMaxHeight().verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            GothicPanel(Modifier.fillMaxWidth()) {
+            if (prepMap != null) GothicPanel(Modifier.fillMaxWidth(), crest = true) {
+                Column(Modifier.padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    SectionTitle("Preparando", prepMap)
+                    Text(
+                        "Poné jugadores, enemigos y marcadores. Cuando elijas este mapa en la Sesión, todo esto se copia ahí.",
+                        style = MaterialTheme.typography.bodyMedium, color = Palette.Ash,
+                    )
+                    Text("Mantené presionado el mapa para marcar una locación.", style = MaterialTheme.typography.labelSmall, color = Palette.Ash)
+                    IronButton(onClick = onClose, modifier = Modifier.fillMaxWidth()) { Text("Listo") }
+                }
+            }
+            if (prepMap == null) GothicPanel(Modifier.fillMaxWidth()) {
                 Column {
                     SectionTitle("Código de sesión")
                     Text(state.session?.code ?: "…", style = MaterialTheme.typography.displayLarge, color = Palette.BloodBright)
@@ -88,7 +102,7 @@ fun MasterSessionScreen(sessionId: String, onNewSession: () -> Unit) {
                     GhostButton(onClick = onNewSession) { Text("Nueva sesión (código nuevo)", color = Palette.Ash) }
                 }
             }
-            GothicPanel(Modifier.fillMaxWidth()) {
+            if (prepMap == null) GothicPanel(Modifier.fillMaxWidth()) {
                 Column {
                     val combat = state.session?.combat
                     SectionTitle("Combate", if (combat?.active == true) "Ronda ${combat.round}" else "Fuera de combate")
@@ -103,7 +117,7 @@ fun MasterSessionScreen(sessionId: String, onNewSession: () -> Unit) {
                     GhostButton(onClick = vm::endScene) { Text("Fin de escena (se pierden los aumentos de sangre)", color = Palette.Ash) }
                 }
             }
-            GothicPanel(Modifier.fillMaxWidth()) {
+            if (prepMap == null) GothicPanel(Modifier.fillMaxWidth()) {
                 Column {
                     SectionTitle("Mapa")
                     Picker("Mapa de la sesión", state.maps.firstOrNull { it.id == state.session?.mapId }, state.maps, { it.name }) { vm.useMap(it.id) }

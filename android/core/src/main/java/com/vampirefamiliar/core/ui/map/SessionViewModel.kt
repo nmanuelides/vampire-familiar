@@ -163,7 +163,14 @@ class SessionViewModel(
             characters.save(t.row.copy(sheet = t.row.sheet.copy(turn = TurnState())))
         }
     }
-    fun useMap(mapId: String?) = master { sessions.setMap(sessionId, mapId, published = false) }
+    fun useMap(mapId: String?) = master {
+        sessions.setMap(sessionId, mapId, published = false)
+        val live = _state.value.session ?: return@master
+        if (mapId != null && !sessions.isPrep(live)) {
+            val n = sessions.importPrep(mapId, live)
+            if (n > 0) say(if (n == 1) "Se agregó 1 ficha preparada" else "Se agregaron $n fichas preparadas")
+        }
+    }
     fun publish(published: Boolean) = master { sessions.setMap(sessionId, _state.value.session?.mapId, published) }
 
     fun addTokens(rows: List<CharacterRow>, side: TokenSide) = master {

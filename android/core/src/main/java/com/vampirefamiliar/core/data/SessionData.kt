@@ -148,8 +148,36 @@ class SessionRepository(private val characters: CharacterRepository = CharacterR
 
     suspend fun get(id: String): SessionRow? = sessions.select { filter { eq("id", id) } }.decodeSingleOrNull()
 
+    /** La última sesión de juego (las de preparación de mapas no cuentan). */
     suspend fun latestFor(chronicleId: String): SessionRow? =
-        sessions.select { filter { eq("chronicle_id", chronicleId) }; order("created_at", Order.DESCENDING); limit(1) }.decodeSingleOrNull()
+        sessions.select { filter { eq("chronicle_id", chronicleId) }; order("created_at", Order.DESCENDING); limit(30) }
+            .decodeList<SessionRow>().firstOrNull { !isPrep(it) }
+
+    /**
+     * Cada mapa tiene una sesión oculta para prepararlo fuera del juego (fichas, enemigos, marcadores).
+     * Su código va en minúsculas, así que nadie puede unirse escribiéndolo.
+     */
+    suspend fun prepFor(map: MapRow): SessionRow {
+        val code = prepCode(map.id!!)
+        sessions.select { filter { eq("code", code) } }.decodeSingleOrNull<SessionRow>()?.let { return it }
+        return sessions.insert(SessionRow(chronicleId = map.chronicleId, code = code, mapId = map.id)) { select() }.decodeSingle()
+    }
+
+    /** Copia a [live] lo preparado para el mapa; devuelve cuántas fichas trajo. */
+    suspend fun importPrep(mapId: String, live: SessionRow): Int {
+        val prep = sessions.select { filter { eq("code", prepCode(mapId)) } }.decodeSingleOrNull<SessionRow>() ?: return 0
+        val prepared = tokens(prep.id!!)
+        if (prepared.isEmpty()) return 0
+        tokens.upsert(prepared.map { it.copy(id = null, sessionId = live.id!!) }) { onConflict = "session_id,character_id" }
+        return prepared.size
+    }
+
+    suspend fun deletePrep(mapId: String) {
+        sessions.delete { filter { eq("code", prepCode(mapId)) } }
+    }
+
+    private fun prepCode(mapId: String) = "prep-$mapId"
+    fun isPrep(s: SessionRow) = s.code.startsWith("prep-")
 
     suspend fun setCombat(sessionId: String, combat: CombatInfo) {
         sessions.update({ set("combat", combat) }) { filter { eq("id", sessionId) } }

@@ -62,6 +62,10 @@ import com.google.maps.android.compose.rememberCameraPositionState
 import com.vampirefamiliar.core.data.ChronicleRepository
 import com.vampirefamiliar.core.data.MapRepository
 import com.vampirefamiliar.core.data.MapRow
+import com.vampirefamiliar.core.data.SessionRepository
+import com.vampirefamiliar.core.ui.map.MasterSessionScreen
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.foundation.clickable
 import com.vampirefamiliar.core.ui.GothicPanel
 import com.vampirefamiliar.core.ui.Palette
 import com.vampirefamiliar.core.ui.items.fmtMeters
@@ -78,6 +82,7 @@ fun MapsSection(onFullScreen: (Boolean) -> Unit) {
     var maps by remember { mutableStateOf<List<MapRow>>(emptyList()) }
     var capturing by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf<MapRow?>(null) }
+    var preparing by remember { mutableStateOf<MapRow?>(null) }
     var refresh by remember { mutableIntStateOf(0) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
@@ -90,6 +95,19 @@ fun MapsSection(onFullScreen: (Boolean) -> Unit) {
     }
 
     val cid = chronicleId
+    preparing?.let { m ->
+        var prepId by remember(m.id) { mutableStateOf<String?>(null) }
+        LaunchedEffect(m.id) {
+            runCatching { SessionRepository().prepFor(m).id!! }
+                .onSuccess { prepId = it }
+                .onFailure { error = it.friendly(); preparing = null; onFullScreen(false) }
+        }
+        val close: () -> Unit = { preparing = null; onFullScreen(false); refresh++ }
+        BackHandler(onBack = close)
+        prepId?.let { MasterSessionScreen(it, prepMap = m.name, onClose = close) }
+            ?: Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Palette.BloodBright) }
+        return
+    }
     if (capturing && cid != null) {
         MapCaptureScreen(cid, repo, onDone = { capturing = false; onFullScreen(false); refresh++ })
         return
@@ -100,13 +118,14 @@ fun MapsSection(onFullScreen: (Boolean) -> Unit) {
             horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             items(maps, key = { it.id!! }) { m ->
-                GothicPanel(Modifier.fillMaxWidth()) {
+                GothicPanel(Modifier.fillMaxWidth().clickable { preparing = m; onFullScreen(true) }) {
                     Column {
                         Text(m.name, style = MaterialTheme.typography.titleMedium)
                         Text("${fmtMeters(Math.round(m.widthM).toDouble())} × ${fmtMeters(Math.round(m.heightM).toDouble())} m · ${m.locations.size} locaciones",
                             style = MaterialTheme.typography.labelSmall, color = Palette.Ash)
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                             GhostButton(onClick = { deleting = m }) { Text("Borrar", color = Palette.Ash) }
+                            GhostButton(onClick = { preparing = m; onFullScreen(true) }) { Text("Preparar") }
                         }
                     }
                 }
@@ -123,8 +142,8 @@ fun MapsSection(onFullScreen: (Boolean) -> Unit) {
         GothicAlertDialog(
             onDismissRequest = { deleting = null },
             title = { Text("¿Borrar ${m.name}?") },
-            text = { Text("Se borran la imagen y sus locaciones.") },
-            confirmButton = { GhostButton(onClick = { scope.launch { runCatching { repo.delete(m) }; refresh++ }; deleting = null }) { Text("Borrar") } },
+            text = { Text("Se borran la imagen, sus locaciones y lo que hayas preparado en él.") },
+            confirmButton = { GhostButton(onClick = { scope.launch { runCatching { SessionRepository().deletePrep(m.id!!); repo.delete(m) }; refresh++ }; deleting = null }) { Text("Borrar") } },
             dismissButton = { GhostButton(onClick = { deleting = null }) { Text("Cancelar") } },
         )
     }
