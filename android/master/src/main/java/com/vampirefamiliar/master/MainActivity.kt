@@ -45,6 +45,7 @@ import com.vampirefamiliar.core.ui.NavMedallion
 import com.vampirefamiliar.core.ui.Palette
 import com.vampirefamiliar.core.ui.VampireTheme
 import com.vampirefamiliar.core.ui.VampiresScreen
+import com.vampirefamiliar.core.ui.enemies.EnemiesScreen
 import com.vampirefamiliar.core.ui.items.ItemsScreen
 import com.vampirefamiliar.core.ui.map.MasterSessionHost
 import com.vampirefamiliar.core.update.UpdatePanel
@@ -109,9 +110,7 @@ private fun MasterHome() {
                     Section.ITEMS -> ItemsScreen(columns = 2)
                     Section.SESSION -> MasterSessionHost()
                     Section.MAPS -> MapsSection { fullScreen = it }
-                    else -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Text("Próximamente", color = Palette.Ash, style = MaterialTheme.typography.titleMedium)
-                    }
+                    Section.ENEMIES -> EnemiesScreen { fullScreen = it }
                 }
             }
         }

@@ -18,6 +18,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.vampirefamiliar.core.data.CharacterRow
+import com.vampirefamiliar.core.model.CharacterKind
 import com.vampirefamiliar.core.ui.editor.CharacterEditor
 
 /** List of vampires + "Nuevo vampiro"; opens the step editor full screen. */
@@ -34,7 +35,7 @@ fun VampiresScreen(isMaster: Boolean, columns: Int, onEditorOpen: (Boolean) -> U
         return
     }
     Box(Modifier.fillMaxSize()) {
-        CharacterList(columns, refreshKey = refresh) { editing = it; onEditorOpen(true) }
+        CharacterList(columns, refreshKey = refresh, filter = { it.sheet.kind != CharacterKind.ENEMY }) { editing = it; onEditorOpen(true) }
         GothicFab(
             onClick = { creating = true; onEditorOpen(true) },
             icon = { Icon(Icons.Filled.Add, null) },

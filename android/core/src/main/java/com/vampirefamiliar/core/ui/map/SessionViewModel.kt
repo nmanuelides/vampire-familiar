@@ -26,6 +26,7 @@ import com.vampirefamiliar.core.data.SessionRepository
 import com.vampirefamiliar.core.data.SessionRow
 import com.vampirefamiliar.core.data.TokenRow
 import com.vampirefamiliar.core.model.MapLocation
+import com.vampirefamiliar.core.model.CharacterKind
 import com.vampirefamiliar.core.model.TokenSide
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -172,7 +173,8 @@ class SessionViewModel(
             // Drop them in a small row around the map center.
             val x = (map?.widthM ?: 0.0) / 2 + (i - rows.size / 2) * 3.0
             val y = (map?.heightM ?: 0.0) / 2
-            sessions.addToken(s.session!!, r, side, x, y)
+            // Los enemigos generados siempre entran del lado enemigo.
+            sessions.addToken(s.session!!, r, if (r.sheet.kind == CharacterKind.ENEMY) TokenSide.ENEMY else side, x, y)
         }
     }
 

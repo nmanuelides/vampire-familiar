@@ -32,12 +32,13 @@ fun CharacterList(
     columns: Int,
     repo: CharacterRepository = remember { CharacterRepository() },
     refreshKey: Int = 0,
+    filter: (CharacterRow) -> Boolean = { true },
     onOpen: (CharacterRow) -> Unit = {},
 ) {
     var rows by remember { mutableStateOf<List<CharacterRow>?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(refreshKey) {
-        runCatching { repo.list() }.onSuccess { rows = it }.onFailure { error = it.friendly() }
+        runCatching { repo.list().filter(filter) }.onSuccess { rows = it }.onFailure { error = it.friendly() }
     }
     when {
         error != null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
