@@ -1,5 +1,17 @@
 package com.vampirefamiliar.core.ui.map
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Easing
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.VectorConverter
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.key
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.unit.Dp
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.sin
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -69,6 +81,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.IntOffset
@@ -140,8 +153,6 @@ fun MapBoard(
     modifier: Modifier = Modifier,
 ) {
     val density = LocalDensity.current
-    val tokenSize = 52.dp
-    val tokenPx = with(density) { tokenSize.toPx() }
     // meters per image pixel (the capture is north-up and axis aligned)
     val mpp = map.widthM / image.width
 
@@ -158,6 +169,11 @@ fun MapBoard(
         fun toScreen(xM: Double, yM: Double) = Offset((xM / mpp).toFloat() * scale + offset.x, (yM / mpp).toFloat() * scale + offset.y)
         fun toWorld(p: Offset) = ((p.x - offset.x) / scale * mpp) to ((p.y - offset.y) / scale * mpp)
         fun metersToPx(m: Double) = (m / mpp).toFloat() * scale
+
+        // Las fichas acompañan el zoom (ocupan ~2,5 m del mapa), entre 20 y 52 dp para que se puedan tocar.
+        val tokenPx = with(density) { metersToPx(TOKEN_METERS).coerceIn(20.dp.toPx(), 52.dp.toPx()) }
+        val tokenSize = with(density) { tokenPx.toDp() }
+        val compact = tokenSize < 34.dp
 
         LaunchedEffect(image) { scale = fit; offset = Offset((w - image.width * fit) / 2, (h - image.height * fit) / 2) }
 
@@ -317,13 +333,56 @@ fun MapBoard(
             }
         }
 
+        // Mientras se arrastra, una ficha fantasma sigue al dedo; la real se queda en el origen.
+        drag?.let { dd ->
+            tokens.firstOrNull { it.id == dd.tokenId }?.let { t ->
+                Box(
+                    Modifier.offset { IntOffset((dd.screen.x - tokenPx / 2).roundToInt(), (dd.screen.y - tokenPx / 2).roundToInt()) }
+                        .size(tokenSize).alpha(0.55f).clip(CircleShape).background(Palette.Night)
+                        .border(2.dp, t.token.side.color(), CircleShape),
+                )
+            }
+        }
+
         // Tokens.
-        tokens.filter { isMaster || !it.token.hidden }.forEach { t ->
-            val held = drag?.takeIf { it.tokenId == t.id }
-            val p = held?.screen ?: toScreen(t.token.xM, t.token.yM)
+        tokens.filter { isMaster || !it.token.hidden }.forEach { t -> key(t.id) {
             val sheet = t.row.sheet
+            // La posición mostrada se anima hasta la real: caminar lento y parejo, trotar y correr más rápido y con más rebote.
+            val pos = remember { Animatable(Offset(t.token.xM.toFloat(), t.token.yM.toFloat()), Offset.VectorConverter) }
+            var gait by remember { mutableStateOf<Gait?>(null) }
+            LaunchedEffect(t.token.xM, t.token.yM) {
+                val target = Offset(t.token.xM.toFloat(), t.token.yM.toFloat())
+                val from = pos.value
+                val dist = (target - from).getDistance().toDouble()
+                if (dist < 0.05) { pos.snapTo(target); return@LaunchedEffect }
+                val r = Movement.ranges(sheet)
+                val g = when {
+                    dist <= r.walk -> Gait.WALK
+                    dist <= r.jog -> Gait.JOG
+                    else -> Gait.RUN
+                }
+                gait = g.copyFrom(from, dist)
+                try {
+                    pos.animateTo(target, tween((dist / g.speed * 1000).toInt().coerceIn(350, 2800), easing = g.easing))
+                } finally { gait = null }
+            }
+            val moving = gait
+            val bob = moving?.let { m ->
+                val done = (pos.value - m.from).getDistance() / m.dist.toFloat()
+                val steps = (m.dist / m.stride).coerceAtLeast(1.0)
+                with(density) { (abs(sin(done * steps * PI)) * m.bounce.toPx()).toFloat() }
+            } ?: 0f
+            val p = toScreen(pos.value.x.toDouble(), pos.value.y.toDouble()) - Offset(0f, bob)
+            if (moving != null) Canvas(Modifier.fillMaxSize()) {
+                drawLine(moving.color.copy(alpha = 0.7f), toScreen(moving.from.x.toDouble(), moving.from.y.toDouble()), p + Offset(0f, bob),
+                    3.dp.toPx(), cap = StrokeCap.Round, pathEffect = PathEffect.dashPathEffect(floatArrayOf(14f, 10f)))
+            }
             Column(
-                Modifier.offset { IntOffset((p.x - tokenPx / 2).roundToInt(), (p.y - tokenPx / 2).roundToInt()) }
+                Modifier.layout { measurable, constraints ->
+                    // Centrado horizontal sobre la posición, aunque el nombre sea más ancho que la ficha.
+                    val placeable = measurable.measure(constraints)
+                    layout(placeable.width, placeable.height) { placeable.place((p.x - placeable.width / 2f).roundToInt(), (p.y - tokenPx / 2).roundToInt()) }
+                }
                     .alpha(if (t.token.hidden) 0.5f else 1f)
                     .pointerInput(t.id) { detectTapGestures { pinned = null; onSelect(t.id) } }
                     .pointerInput(t.id, t.token.xM, t.token.yM, canDrag(t)) {
@@ -361,18 +420,19 @@ fun MapBoard(
                 val selected = t.id == selectedId
                 Box(
                     Modifier.size(tokenSize).clip(CircleShape).background(Palette.Night)
-                        .border(if (selected) 4.dp else 2.5.dp, if (selected) Palette.Bone else t.token.side.color(), CircleShape),
+                        .border(if (selected) (if (compact) 3.dp else 4.dp) else (if (compact) 1.5.dp else 2.5.dp), if (selected) Palette.Bone else t.token.side.color(), CircleShape),
                     contentAlignment = Alignment.Center,
                 ) {
                     if (sheet.avatarUrl != null) AsyncImage(sheet.avatarUrl, sheet.name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                    else Image(painterResource(clanIcon(sheet.clan)), sheet.name, Modifier.size(34.dp))
-                    if (t.token.hidden) Icon(Icons.Filled.VisibilityOff, "Oculto", tint = Palette.Bone, modifier = Modifier.size(18.dp).align(Alignment.TopEnd))
+                    else Image(painterResource(clanIcon(sheet.clan)), sheet.name, Modifier.size(tokenSize * 0.65f))
+                    if (t.token.hidden) Icon(Icons.Filled.VisibilityOff, "Oculto", tint = Palette.Bone, modifier = Modifier.size(tokenSize * 0.35f).align(Alignment.TopEnd))
                 }
-                HealthPips(sheet.damage.size)
-                Text(sheet.name, style = MaterialTheme.typography.labelSmall, color = Palette.Bone, maxLines = 1,
+                // Chiquitas, solo la ficha; el nombre aparece al acercarse (o si está seleccionada).
+                if (!compact || selected) HealthPips(sheet.damage.size)
+                if (!compact || selected) Text(sheet.name, style = MaterialTheme.typography.labelSmall, color = Palette.Bone, maxLines = 1,
                     modifier = Modifier.background(Palette.Abyss.copy(alpha = 0.7f), RoundedCornerShape(4.dp)).padding(horizontal = 4.dp))
             }
-        }
+        } }
 
         ScaleBar(metersPerScreenPx = mpp / scale, modifier = Modifier.align(Alignment.BottomStart).padding(12.dp))
 
@@ -380,6 +440,22 @@ fun MapBoard(
         if (selectedOverlay != null && sel != null && drag == null && pinned == null) {
             selectedOverlay(sel, toScreen(sel.token.xM, sel.token.yM))
         }
+    }
+}
+
+private const val TOKEN_METERS = 2.5
+
+/** Cómo se anima un movimiento: velocidad en m/s, largo del paso y altura del rebote. */
+private data class Gait(
+    val speed: Double, val stride: Double, val bounce: Dp, val color: Color, val easing: Easing,
+    val from: Offset = Offset.Zero, val dist: Double = 0.0,
+) {
+    fun copyFrom(from: Offset, dist: Double) = copy(from = from, dist = dist)
+
+    companion object {
+        val WALK = Gait(3.5, 1.4, 2.dp, Palette.Bone, LinearEasing)
+        val JOG = Gait(7.0, 2.2, 4.dp, Palette.Gold, FastOutSlowInEasing)
+        val RUN = Gait(14.0, 3.2, 6.dp, Palette.BloodBright, FastOutSlowInEasing)
     }
 }
 
