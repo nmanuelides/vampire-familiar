@@ -1,5 +1,6 @@
 package com.vampirefamiliar.core.ui.map
 
+import com.vampirefamiliar.core.ui.ClanIcon
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -245,7 +246,7 @@ fun TokenCard(t: BoardToken, actions: @Composable () -> Unit) {
     GothicPanel(Modifier.width(300.dp)) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Image(painterResource(clanIcon(c.clan)), null, Modifier.size(32.dp))
+                ClanIcon(c.clan, null, Modifier.size(32.dp))
                 Column(Modifier.padding(start = 8.dp)) {
                     Text(c.name, style = MaterialTheme.typography.titleMedium)
                     Text("${c.clan.label} · ${t.token.side.label}".uppercase(), style = MaterialTheme.typography.labelSmall, color = t.token.side.color())
@@ -282,7 +283,7 @@ private fun AddTokensDialog(vm: SessionViewModel, onDismiss: () -> Unit) {
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Checkbox(id in selected, { selected = if (it) selected + id else selected - id })
-                            Image(painterResource(clanIcon(r.sheet.clan)), null, Modifier.size(28.dp))
+                            ClanIcon(r.sheet.clan, null, Modifier.size(28.dp))
                             Text(r.sheet.name.ifBlank { "Sin nombre" }, Modifier.padding(start = 8.dp))
                         }
                     }

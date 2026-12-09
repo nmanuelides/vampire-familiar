@@ -1,5 +1,6 @@
 package com.vampirefamiliar.core.ui.map
 
+import com.vampirefamiliar.core.ui.ClanIcon
 import com.vampirefamiliar.core.data.friendly
 import android.content.Context
 import androidx.compose.foundation.Image
@@ -111,7 +112,7 @@ private fun JoinSessionScreen(onJoined: (String) -> Unit, onCancel: () -> Unit) 
             val sel = r == picked
             GothicPanel(Modifier.fillMaxWidth().border(if (sel) 2.dp else 0.dp, if (sel) Palette.BloodBright else Color.Transparent).clickable { picked = r }) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Image(painterResource(clanIcon(r.sheet.clan)), null, Modifier.size(36.dp))
+                    ClanIcon(r.sheet.clan, null, Modifier.size(36.dp))
                     Text(r.sheet.name.ifBlank { "Sin nombre" }, Modifier.padding(start = 12.dp), style = MaterialTheme.typography.titleMedium)
                 }
             }

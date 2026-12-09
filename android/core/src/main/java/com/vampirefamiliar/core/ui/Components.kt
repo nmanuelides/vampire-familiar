@@ -46,6 +46,15 @@ fun DotRating(
     }
 }
 
+/** Los símbolos de clan son negros: se tiñen de hueso para que se vean sobre el fondo oscuro. */
+@androidx.compose.runtime.Composable
+fun ClanIcon(clan: Clan, contentDescription: String?, modifier: androidx.compose.ui.Modifier = androidx.compose.ui.Modifier, tint: androidx.compose.ui.graphics.Color = Palette.Bone) {
+    androidx.compose.foundation.Image(
+        androidx.compose.ui.res.painterResource(clanIcon(clan)), contentDescription, modifier,
+        colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(tint),
+    )
+}
+
 fun clanIcon(clan: Clan): Int = when (clan) {
     Clan.ASSAMITE -> R.drawable.clan_assamite
     Clan.BRUJAH -> R.drawable.clan_brujah

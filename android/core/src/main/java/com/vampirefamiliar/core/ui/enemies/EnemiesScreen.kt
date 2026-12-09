@@ -2,6 +2,7 @@
 
 package com.vampirefamiliar.core.ui.enemies
 
+import com.vampirefamiliar.core.ui.ClanIcon
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -113,7 +114,7 @@ fun EnemiesScreen(onEditorOpen: (Boolean) -> Unit = {}) {
                         subtitle = "${row.sheet.concept} · ${row.sheet.generation}ª gen.",
                         onClick = { editing = row; onEditorOpen(true) },
                         modifier = Modifier.fillMaxWidth(),
-                        medallion = { Image(painterResource(clanIcon(row.sheet.clan)), null, Modifier.size(44.dp)) },
+                        medallion = { ClanIcon(row.sheet.clan, null, Modifier.size(44.dp)) },
                         trailing = {
                             IconButton(onClick = { vm.addToMap(row) }, enabled = !state.busy) { Icon(Icons.Filled.Map, "Poner en el mapa", tint = Palette.Bone) }
                             IconButton(onClick = { deleting = row }) { Icon(Icons.Filled.Delete, "Eliminar", tint = Palette.Ash) }
@@ -193,7 +194,7 @@ private fun Templates(vm: EnemiesViewModel) {
                 GothicPanel(Modifier.width(220.dp).clickable { vm.fromTemplate(t) }) {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            t.spec.clan?.let { Image(painterResource(clanIcon(it)), null, Modifier.size(28.dp)) }
+                            t.spec.clan?.let { ClanIcon(it, null, Modifier.size(28.dp)) }
                             Text(t.title, style = MaterialTheme.typography.titleMedium, maxLines = 1)
                         }
                         Text(t.blurb, style = MaterialTheme.typography.bodyMedium, color = Palette.Ash, minLines = 2, maxLines = 2)
@@ -211,7 +212,7 @@ private fun DraftCard(c: Character, onReroll: () -> Unit, onDiscard: () -> Unit)
     GothicPanel(Modifier.fillMaxWidth()) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Image(painterResource(clanIcon(c.clan)), null, Modifier.size(40.dp))
+                ClanIcon(c.clan, null, Modifier.size(40.dp))
                 Column(Modifier.weight(1f)) {
                     Text(c.name, style = MaterialTheme.typography.titleLarge)
                     Text("${c.concept} · ${c.clan.label} · ${c.generation}ª gen.".uppercase(), style = MaterialTheme.typography.labelSmall, color = Palette.Ash)

@@ -1,5 +1,6 @@
 package com.vampirefamiliar.core.ui.editor
 
+import com.vampirefamiliar.core.ui.ClanIcon
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -216,7 +217,7 @@ private fun ConceptStep(state: EditorState, vm: CharacterEditorViewModel, wide: 
                             .clickable { vm.setClan(clan) }.padding(6.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        Image(painterResource(clanIcon(clan)), clan.label, Modifier.size(48.dp))
+                        ClanIcon(clan, clan.label, Modifier.size(48.dp))
                         Text(clan.label, style = MaterialTheme.typography.labelSmall, maxLines = 1)
                     }
                 }

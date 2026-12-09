@@ -1,5 +1,6 @@
 package com.vampirefamiliar.core.ui.items
 
+import com.vampirefamiliar.core.ui.ClanIcon
 import com.vampirefamiliar.core.data.friendly
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
@@ -207,7 +208,7 @@ private fun AssignDialog(item: Item, characters: List<CharacterRow>, onDismiss: 
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Checkbox(id in selected, { selected = if (it) selected + id else selected - id })
-                            Image(painterResource(clanIcon(r.sheet.clan)), null, Modifier.size(28.dp))
+                            ClanIcon(r.sheet.clan, null, Modifier.size(28.dp))
                             Text(r.sheet.name.ifBlank { "Sin nombre" }, Modifier.padding(start = 8.dp))
                         }
                     }

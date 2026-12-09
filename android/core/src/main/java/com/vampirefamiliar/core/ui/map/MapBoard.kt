@@ -1,5 +1,6 @@
 package com.vampirefamiliar.core.ui.map
 
+import com.vampirefamiliar.core.ui.ClanIcon
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -424,7 +425,7 @@ fun MapBoard(
                     contentAlignment = Alignment.Center,
                 ) {
                     if (sheet.avatarUrl != null) AsyncImage(sheet.avatarUrl, sheet.name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                    else Image(painterResource(clanIcon(sheet.clan)), sheet.name, Modifier.size(tokenSize * 0.65f))
+                    else ClanIcon(sheet.clan, sheet.name, Modifier.size(tokenSize * 0.65f))
                     if (t.token.hidden) Icon(Icons.Filled.VisibilityOff, "Oculto", tint = Palette.Bone, modifier = Modifier.size(tokenSize * 0.35f).align(Alignment.TopEnd))
                 }
                 // Chiquitas, solo la ficha; el nombre aparece al acercarse (o si está seleccionada).

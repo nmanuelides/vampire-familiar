@@ -61,7 +61,7 @@ fun CharacterList(
                     subtitle = "${row.sheet.clan.label} · ${row.sheet.generation}ª generación",
                     onClick = { onOpen(row) },
                     modifier = Modifier.fillMaxWidth(),
-                    medallion = { Image(painterResource(clanIcon(row.sheet.clan)), null, Modifier.size(46.dp)) },
+                    medallion = { ClanIcon(row.sheet.clan, null, Modifier.size(46.dp)) },
                 )
             }
         }
