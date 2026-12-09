@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Backpack
 import androidx.compose.material.icons.filled.Bloodtype
 import androidx.compose.material.icons.filled.Bolt
@@ -78,10 +79,16 @@ sealed interface RadialModal {
     data class Power(val power: DisciplinePower) : RadialModal
 }
 
+/** Qué muestra el segundo anillo: la lista de disciplinas o los poderes de una. */
+private sealed interface OuterRing {
+    data object Disciplines : OuterRing
+    data class Powers(val discipline: Discipline) : OuterRing
+}
+
 /** The token's radial menu + the dialogs it opens. */
 @Composable
 fun TokenRadial(vm: SessionViewModel, token: BoardToken, center: Offset, inCombat: Boolean, onDismiss: () -> Unit) {
-    var expanded by remember(token.id) { mutableStateOf<Discipline?>(null) }
+    var ring by remember(token.id) { mutableStateOf<OuterRing?>(null) }
     var modal by remember(token.id) { mutableStateOf<RadialModal?>(null) }
     val c = token.row.sheet
     val locked = c.turn.actionsLocked && !vm.isMaster
@@ -90,26 +97,30 @@ fun TokenRadial(vm: SessionViewModel, token: BoardToken, center: Offset, inComba
         add(RadialItem("blood", "Sangre", Icons.Filled.WaterDrop, "${c.bloodCurrent}/${BloodRules.maxPool(c)}", tint = Palette.BloodBright))
         add(RadialItem("wp", "Voluntad", Icons.Filled.SelfImprovement, "${c.effectiveWillpower}/${c.effectiveWillpowerMax}", tint = Palette.Willpower))
         add(RadialItem("health", Health.level(c.damage)?.label ?: "Ileso", face = { HealthFace(c.damage.size) }))
-        c.disciplines.filterValues { it > 0 }.toSortedMap().forEach { (d, dots) ->
-            add(RadialItem("disc:${d.name}", d.label, d.vector(), "●".repeat(dots), enabled = !locked, tint = Palette.Gold))
-        }
+        val known = c.disciplines.count { it.value > 0 }
+        if (known > 0) add(RadialItem("disciplines", "Disciplinas", Icons.Filled.AutoAwesome, "$known", enabled = !locked, tint = Palette.Gold))
         add(RadialItem("abilities", "Habilidades", Icons.Filled.Checklist, enabled = !locked))
         add(RadialItem("attack", "Atacar", Icons.Filled.SportsMma, enabled = !locked, tint = Palette.BloodBright))
         add(RadialItem("inventory", "Inventario", Icons.Filled.Backpack))
         add(RadialItem("sheet", "Hoja", Icons.Filled.Description))
         if (vm.isMaster && c.turn.actionsLocked) add(RadialItem("unlock", "Desbloquear", Icons.Filled.LockOpen, tint = Palette.Gold))
     }
-    val outer = expanded?.let { d ->
-        DisciplineCatalog.powersFor(d, c.disc(d)).map { p ->
-            RadialItem("power:${p.level}", p.name, d.vector(), "Nv ${p.level}", tint = Palette.Gold)
+    val outer = when (val r = ring) {
+        null -> null
+        OuterRing.Disciplines -> c.disciplines.filterValues { it > 0 }.toSortedMap().map { (d, dots) ->
+            RadialItem("disc:${d.name}", d.label, d.vector(), "●".repeat(dots), tint = Palette.Gold)
         }
+        is OuterRing.Powers -> listOf(RadialItem("back", "Volver", Icons.AutoMirrored.Filled.ArrowBack, tint = Palette.Ash)) +
+            DisciplineCatalog.powersFor(r.discipline, c.disc(r.discipline)).map { p ->
+                RadialItem("power:${p.level}", p.name, r.discipline.vector(), "Nv ${p.level}", tint = Palette.Gold)
+            }
     }
 
     RadialMenu(
         center = center,
         inner = inner,
         outer = outer,
-        outerAnchor = expanded?.let { "disc:${it.name}" },
+        outerAnchor = ring?.let { "disciplines" },
         centerLabel = when {
             c.turn.actionsLocked -> "BLOQUEADO: ${c.turn.lockReason.ifBlank { "turno" }.uppercase()}"
             c.turn.extraActions > 0 -> "+${c.turn.extraActions} ACCIÓN(ES)"
@@ -125,19 +136,27 @@ fun TokenRadial(vm: SessionViewModel, token: BoardToken, center: Offset, inComba
                 item.key == "inventory" -> modal = RadialModal.Inventory
                 item.key == "sheet" -> modal = RadialModal.Sheet
                 item.key == "unlock" -> vm.unlock(token.id)
-                item.key.startsWith("disc:") -> {
-                    val d = Discipline.valueOf(item.key.removePrefix("disc:"))
-                    if (d.hasLevelPowers) expanded = d
-                    else DisciplineCatalog.scaling(d, c.disc(d))?.let { modal = RadialModal.Power(it) }
-                }
+                item.key == "disciplines" -> ring = OuterRing.Disciplines
             }
         },
         onOuter = { item ->
-            val d = expanded ?: return@RadialMenu
-            val level = item.key.removePrefix("power:").toInt()
-            DisciplineCatalog.powersFor(d, c.disc(d)).firstOrNull { it.level == level }?.let { modal = RadialModal.Power(it) }
+            when {
+                item.key == "back" -> ring = OuterRing.Disciplines
+                item.key.startsWith("disc:") -> {
+                    val d = Discipline.valueOf(item.key.removePrefix("disc:"))
+                    if (d.hasLevelPowers) ring = OuterRing.Powers(d)
+                    else DisciplineCatalog.scaling(d, c.disc(d))?.let { modal = RadialModal.Power(it) }
+                }
+                item.key.startsWith("power:") -> {
+                    val d = (ring as? OuterRing.Powers)?.discipline ?: return@RadialMenu
+                    val level = item.key.removePrefix("power:").toInt()
+                    DisciplineCatalog.powersFor(d, c.disc(d)).firstOrNull { it.level == level }?.let { modal = RadialModal.Power(it) }
+                }
+            }
         },
-        onDismissOuter = { expanded = null },
+        // Tocar afuera: de los poderes vuelve a las disciplinas; de ahí, cierra el anillo.
+        onDismissOuter = { ring = if (ring is OuterRing.Powers) OuterRing.Disciplines else null },
+        depth = if (ring is OuterRing.Powers) 2 else 1,
         onDismiss = onDismiss,
     )
 

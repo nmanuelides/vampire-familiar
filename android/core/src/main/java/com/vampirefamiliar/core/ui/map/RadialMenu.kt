@@ -76,16 +76,23 @@ fun RadialMenu(
     onOuter: (RadialItem) -> Unit,
     onDismissOuter: () -> Unit,
     onDismiss: () -> Unit,
+    /** Profundidad del árbol (1 = primer submenú, 2 = el siguiente…): cambia el color del anillo exterior. */
+    depth: Int = 1,
 ) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val density = LocalDensity.current
         val half = with(density) { (minOf(constraints.maxWidth, constraints.maxHeight) / 2).toDp() }
         // Fit both rings on a phone; give the tablet more air.
         val outerR: Dp = minOf(half - ButtonSize / 2 - 20.dp, 210.dp).coerceAtLeast(150.dp)
-        val ringGap = 78.dp
-        val innerR: Dp = maxOf(outerR - ringGap, 82.dp)
+        // El anillo exterior nace pegado al borde del interior: banda interior = 0,75 botón, exterior = 0,8 a cada lado.
+        val innerBand = ButtonSize * 0.75f
+        val outerBand = ButtonSize * 0.8f
+        val innerR: Dp = maxOf(outerR - innerBand - outerBand, 82.dp)
         val innerPx = with(density) { innerR.toPx() }
-        val outerPx = with(density) { outerR.toPx() }
+        val innerEdgePx = with(density) { (innerR + innerBand).toPx() }
+        val outerBandPx = with(density) { outerBand.toPx() }
+        val outerPx = innerEdgePx + outerBandPx
+        val (outerFill, outerRim) = ringColors(depth)
 
         val open = remember { Animatable(0f) }
         LaunchedEffect(Unit) { open.animateTo(1f, spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow)) }
@@ -102,15 +109,18 @@ fun RadialMenu(
 
         Canvas(Modifier.fillMaxSize()) {
             val r = innerPx * open.value
-            drawCircle(Color.Black.copy(alpha = 0.55f), r + ButtonSize.toPx() * 0.75f, center)
+            val edge = innerEdgePx * open.value
+            drawCircle(Color.Black.copy(alpha = 0.6f), edge, center)
             drawCircle(Palette.Crimson.copy(alpha = 0.8f), r, center, style = Stroke(1.5.dp.toPx()))
-            drawCircle(Palette.DeepRed, r + ButtonSize.toPx() * 0.75f, center, style = Stroke(1.dp.toPx()))
             if (outer != null) {
-                val ro = outerPx * outerOpen.value
-                val band = ButtonSize.toPx() * 0.8f
-                drawCircle(Color.Black.copy(alpha = 0.5f * outerOpen.value), ro + band, center, style = Stroke(band * 2))
-                drawCircle(Palette.BloodBright.copy(alpha = 0.8f * outerOpen.value), ro, center, style = Stroke(1.5.dp.toPx()))
+                val t = outerOpen.value.coerceIn(0f, 1.2f)
+                // La banda crece hacia afuera desde el borde del anillo interior, sin hueco.
+                val width = outerBandPx * 2 * t
+                drawCircle(outerFill.copy(alpha = outerFill.alpha * t.coerceAtMost(1f)), innerEdgePx + width / 2, center, style = Stroke(width))
+                drawCircle(outerRim.copy(alpha = 0.35f * t.coerceAtMost(1f)), innerEdgePx + outerBandPx * t, center, style = Stroke(1.dp.toPx()))
+                drawCircle(outerRim.copy(alpha = 0.9f * t.coerceAtMost(1f)), innerEdgePx + width, center, style = Stroke(2.dp.toPx()))
             }
+            drawCircle(if (outer != null) outerRim.copy(alpha = 0.8f) else Palette.DeepRed, edge, center, style = Stroke(1.5.dp.toPx()))
         }
 
         val step = 2 * PI / inner.size
@@ -130,7 +140,7 @@ fun RadialMenu(
             val arcStep = (with(density) { (ButtonSize + 22.dp).toPx() } / outerPx).toDouble()
             outer.forEachIndexed { i, item ->
                 val angle = anchorAngle + (i - (outer.size - 1) / 2.0) * arcStep
-                val radius = outerPx * outerOpen.value
+                val radius = innerEdgePx + (outerPx - innerEdgePx) * outerOpen.value
                 val pos = center + Offset((cos(angle) * radius).toFloat(), (sin(angle) * radius).toFloat())
                 RadialButton(item, pos, scale = outerOpen.value, dimmed = false, onClick = { if (item.enabled) onOuter(item) })
             }
@@ -179,4 +189,11 @@ private fun RadialButton(item: RadialItem, pos: Offset, scale: Float, dimmed: Bo
                 .border(1.dp, Palette.DeepRed, ChamferShape(4.dp)).padding(horizontal = 6.dp, vertical = 1.dp),
         )
     }
+}
+
+/** Colores del anillo exterior según la profundidad: carmesí, luego ámbar, luego violeta. */
+private fun ringColors(depth: Int): Pair<Color, Color> = when (depth) {
+    1 -> Color(0xE6240609) to Palette.BloodBright
+    2 -> Color(0xE6261807) to Palette.Gold
+    else -> Color(0xE61C0B24) to Color(0xFFB57EDC)
 }

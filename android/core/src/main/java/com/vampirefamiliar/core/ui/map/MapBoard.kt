@@ -63,6 +63,7 @@ import com.vampirefamiliar.core.data.MapTile
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -134,6 +135,8 @@ fun MapBoard(
     selectedOverlay: (@Composable (BoardToken, Offset) -> Unit)? = null,
     /** Recortes de detalle (ver MapTile): se cargan los visibles al acercar. */
     loadTile: suspend (MapTile) -> ImageBitmap? = { null },
+    /** Centro de lo que se está viendo, en metros: ahí aparece lo que se agrega. */
+    onViewCenter: (xM: Double, yM: Double) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier,
 ) {
     val density = LocalDensity.current
@@ -149,12 +152,20 @@ fun MapBoard(
         var scale by remember(image) { mutableFloatStateOf(fit) }
         var offset by remember(image) { mutableStateOf(Offset((w - image.width * fit) / 2, (h - image.height * fit) / 2)) }
         var drag by remember { mutableStateOf<Drag?>(null) }
+        // Al soltar después de mantener presionado, los rangos quedan fijos hasta tocar de nuevo la ficha.
+        var pinned by remember { mutableStateOf<String?>(null) }
 
         fun toScreen(xM: Double, yM: Double) = Offset((xM / mpp).toFloat() * scale + offset.x, (yM / mpp).toFloat() * scale + offset.y)
         fun toWorld(p: Offset) = ((p.x - offset.x) / scale * mpp) to ((p.y - offset.y) / scale * mpp)
         fun metersToPx(m: Double) = (m / mpp).toFloat() * scale
 
         LaunchedEffect(image) { scale = fit; offset = Offset((w - image.width * fit) / 2, (h - image.height * fit) / 2) }
+
+        LaunchedEffect(image) {
+            snapshotFlow { toWorld(Offset(w / 2, h / 2)) }.collect { (x, y) ->
+                onViewCenter(x.coerceIn(0.0, map.widthM), y.coerceIn(0.0, map.heightM))
+            }
+        }
 
         // Detalle: con la imagen ampliada más de ~1,15× se usan recortes con el doble (o 4×) de resolución.
         val levels = map.detailLevels
@@ -205,7 +216,7 @@ fun MapBoard(
                 }
                 .pointerInput(image) {
                     detectTapGestures(
-                        onTap = { onSelect(null) },
+                        onTap = { pinned = null; onSelect(null) },
                         onLongPress = { p -> if (isMaster) toWorld(p).let { (x, y) -> onLongPressEmpty(x, y) } },
                     )
                 },
@@ -232,10 +243,11 @@ fun MapBoard(
             }
         }
 
-        // Movement rings while a token is held.
+        // Movement rings while a token is held, or pinned after releasing it.
         val d = drag
-        val dragged = d?.let { dd -> tokens.firstOrNull { it.id == dd.tokenId } }
-        if (d != null && dragged != null) {
+        val ringToken = (d?.tokenId ?: pinned)?.let { id -> tokens.firstOrNull { it.id == id } }
+        if (ringToken != null) {
+            val dragged = ringToken
             val ranges = Movement.ranges(dragged.row.sheet)
             val limit = if (isMaster) Double.MAX_VALUE else Movement.limit(dragged.row.sheet)
             val rings = listOf(
@@ -243,7 +255,7 @@ fun MapBoard(
                 Ring(ranges.jog, "Trotar", Icons.AutoMirrored.Filled.DirectionsRun, Palette.Gold),
                 Ring(ranges.run, "Correr", Icons.Filled.Speed, Palette.BloodBright),
             )
-            val center = toScreen(d.startXM, d.startYM)
+            val center = if (d != null) toScreen(d.startXM, d.startYM) else toScreen(ringToken.token.xM, ringToken.token.yM)
             Canvas(Modifier.fillMaxSize()) {
                 rings.asReversed().forEach { r ->
                     val allowed = r.meters <= limit
@@ -254,7 +266,7 @@ fun MapBoard(
                         style = Stroke(2.dp.toPx(), pathEffect = if (allowed) null else PathEffect.dashPathEffect(floatArrayOf(16f, 12f))),
                     )
                 }
-                drawLine(Palette.Bone, center, d.screen, 2.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f)))
+                if (d != null) drawLine(Palette.Bone, center, d.screen, 2.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f)))
             }
             rings.forEach { r ->
                 val p = center - Offset(0f, metersToPx(r.meters))
@@ -269,6 +281,7 @@ fun MapBoard(
                     Text(" ${fmtMeters(r.meters)} m", style = MaterialTheme.typography.labelSmall, color = Palette.Bone)
                 }
             }
+            if (d != null) {
             val (x, y) = toWorld(d.screen)
             val dist = hypot(x - d.startXM, y - d.startYM)
             val mode = when {
@@ -284,6 +297,7 @@ fun MapBoard(
                 modifier = Modifier.offset { IntOffset(d.screen.x.roundToInt() + 36, d.screen.y.roundToInt() - 64) }
                     .background(Palette.Abyss.copy(alpha = 0.85f), RoundedCornerShape(8.dp)).padding(horizontal = 8.dp, vertical = 4.dp),
             )
+            }
         }
 
         // Special locations.
@@ -311,11 +325,12 @@ fun MapBoard(
             Column(
                 Modifier.offset { IntOffset((p.x - tokenPx / 2).roundToInt(), (p.y - tokenPx / 2).roundToInt()) }
                     .alpha(if (t.token.hidden) 0.5f else 1f)
-                    .pointerInput(t.id) { detectTapGestures { onSelect(t.id) } }
+                    .pointerInput(t.id) { detectTapGestures { pinned = null; onSelect(t.id) } }
                     .pointerInput(t.id, t.token.xM, t.token.yM, canDrag(t)) {
                         if (!canDrag(t)) return@pointerInput
                         detectDragGesturesAfterLongPress(
                             onDragStart = {
+                                pinned = null
                                 onSelect(t.id)
                                 drag = Drag(t.id, t.token.xM, t.token.yM, toScreen(t.token.xM, t.token.yM))
                             },
@@ -326,6 +341,7 @@ fun MapBoard(
                             onDragEnd = {
                                 val dd = drag ?: return@detectDragGesturesAfterLongPress
                                 drag = null
+                                pinned = t.id
                                 var (x, y) = toWorld(dd.screen)
                                 val limit = if (isMaster) Double.MAX_VALUE else Movement.limit(sheet)
                                 val dist = hypot(x - dd.startXM, y - dd.startYM)
@@ -361,7 +377,7 @@ fun MapBoard(
         ScaleBar(metersPerScreenPx = mpp / scale, modifier = Modifier.align(Alignment.BottomStart).padding(12.dp))
 
         val sel = tokens.firstOrNull { it.id == selectedId }
-        if (selectedOverlay != null && sel != null && drag == null) {
+        if (selectedOverlay != null && sel != null && drag == null && pinned == null) {
             selectedOverlay(sel, toScreen(sel.token.xM, sel.token.yM))
         }
     }

@@ -173,13 +173,17 @@ class SessionViewModel(
     }
     fun publish(published: Boolean) = master { sessions.setMap(sessionId, _state.value.session?.mapId, published) }
 
+    private var viewCenter: Pair<Double, Double>? = null
+    fun setViewCenter(xM: Double, yM: Double) { viewCenter = xM to yM }
+
     fun addTokens(rows: List<CharacterRow>, side: TokenSide) = master {
         val s = _state.value
         val map = s.map
+        // En el centro de lo que se está viendo (o del mapa), en una fila de a 3 m.
+        val (cx, cy) = viewCenter ?: ((map?.widthM ?: 0.0) / 2 to (map?.heightM ?: 0.0) / 2)
         rows.forEachIndexed { i, r ->
-            // Drop them in a small row around the map center.
-            val x = (map?.widthM ?: 0.0) / 2 + (i - rows.size / 2) * 3.0
-            val y = (map?.heightM ?: 0.0) / 2
+            val x = (cx + (i - (rows.size - 1) / 2.0) * 3.0).coerceIn(0.0, map?.widthM ?: 0.0)
+            val y = cy
             // Los enemigos generados siempre entran del lado enemigo.
             sessions.addToken(s.session!!, r, if (r.sheet.kind == CharacterKind.ENEMY) TokenSide.ENEMY else side, x, y)
         }

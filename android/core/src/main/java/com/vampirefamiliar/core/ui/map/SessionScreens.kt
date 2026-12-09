@@ -234,6 +234,7 @@ private fun Board(
             if (vm.canControl(t)) TokenRadial(vm, t, center, state.inCombat, onDismiss = { vm.select(null) })
         },
         loadTile = { vm.tile(map, it) },
+        onViewCenter = vm::setViewCenter,
     )
 }
 
