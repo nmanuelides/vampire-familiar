@@ -236,20 +236,6 @@ fun GothicBackground(modifier: Modifier = Modifier, embers: Boolean = true, cont
                 val r = max(w, h) * 0.55f
                 drawCircle(Brush.radialGradient(listOf(color, Color.Transparent), c, r), r, c)
             }
-            if (embers) for (i in 0 until 46) {
-                val seed = hash(i)
-                val speed = 0.018f + 0.04f * hash(i + 101)
-                val life = ((t * speed + seed) % 1.15f)
-                val y = h * (1.05f - life)
-                val x = w * hash(i + 37) + sin(t * (0.4f + hash(i + 7)) + i) * 18.dp.toPx()
-                val fade = (1f - life / 1.15f).coerceIn(0f, 1f)
-                val flicker = 0.35f + 0.65f * abs(sin(t * (2f + 3f * hash(i + 11)) + i))
-                val a = fade * flicker
-                val r = (0.8f + 1.8f * hash(i + 53)).dp.toPx()
-                val color = if (i % 3 == 0) Metal.ember else Palette.BloodBright
-                drawCircle(color.copy(alpha = 0.12f * a), r * 5f, Offset(x, y))
-                drawCircle(color.copy(alpha = 0.85f * a), r, Offset(x, y))
-            }
             // Viñeta: bordes negros.
             drawRect(
                 Brush.radialGradient(
@@ -257,16 +243,28 @@ fun GothicBackground(modifier: Modifier = Modifier, embers: Boolean = true, cont
                     center = Offset(w / 2, h / 2), radius = max(w, h) * 0.75f,
                 ),
             )
+            // Sangre que chorrea desde el borde superior.
+            if (embers) {
+                val n = max(4, (w / 120.dp.toPx()).toInt())
+                val drips = List(n) { i ->
+                    val slot = w / n
+                    Drip(
+                        x = slot * (i + 0.2f + 0.6f * hash01(i + 11)),
+                        width = (7f + 7f * hash01(i + 23)).dp.toPx(),
+                        maxLen = (40f + 190f * hash01(i + 31).let { it * it }).dp.toPx(),
+                        fall = h,
+                        period = 8f + 10f * hash01(i + 47),
+                        phase = hash01(i + 59),
+                    )
+                }
+                drips.forEach { drawDrip(it, top = 6.dp.toPx(), time = t, alpha = 0.92f) }
+                drawBloodRim(drips, top = 0f, thickness = 12.dp.toPx(), time = t)
+            }
         }
         content()
     }
 }
 
-private fun hash(i: Int): Float {
-    var x = i * 374761393 + 668265263
-    x = (x xor (x ushr 13)) * 1274126177
-    return ((x xor (x ushr 16)) and 0xFFFFFF) / 16777215f
-}
 
 /** Se mantiene el nombre viejo: todas las pantallas ya lo usan. */
 @Composable

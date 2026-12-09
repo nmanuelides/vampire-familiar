@@ -43,6 +43,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.withFrameMillis
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -110,6 +112,14 @@ fun OrnateButton(
         0f, 1f, infiniteRepeatable(tween(2400, easing = FastOutSlowInEasing), RepeatMode.Reverse), "breathe",
     )
     val ghost = kind == ButtonKind.Ghost
+    // Los botones rojos gotean sangre por el borde de abajo.
+    val drips = kind == ButtonKind.Blood && enabled
+    val seed = remember { Random.nextInt(0, 10_000) }
+    val clock = remember { mutableFloatStateOf(0f) }
+    if (drips) LaunchedEffect(Unit) {
+        val start = withFrameMillis { it }
+        while (true) withFrameMillis { clock.floatValue = (it - start) / 1000f }
+    }
     Row(
         modifier
             .defaultMinSize(minHeight = if (ghost) 40.dp else 48.dp)
@@ -120,6 +130,7 @@ fun OrnateButton(
             }
             .drawBehind {
                 if (ghost) drawGhost(press) else drawBanner(kind, enabled, sweep, breathe, press)
+                if (drips) drawButtonDrips(seed, clock.floatValue)
             }
             .clickable(interaction, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(horizontal = if (ghost) 12.dp else 30.dp, vertical = 10.dp),
@@ -179,6 +190,26 @@ private fun DrawScope.drawBanner(kind: ButtonKind, enabled: Boolean, sweep: Floa
     val fill = Brush.linearGradient(listOf(Color(0xFFE0B080), Metal.brass))
     diamond(Offset(point * 0.95f + 4.dp.toPx(), y), 3.5.dp.toPx(), fill)
     diamond(Offset(size.width - point * 0.95f - 4.dp.toPx(), y), 3.5.dp.toPx(), fill)
+}
+
+/** Dos o tres chorritos que cuelgan del borde inferior del estandarte y sueltan gotas. */
+private fun DrawScope.drawButtonDrips(seed: Int, time: Float) {
+    val point = min(16.dp.toPx(), size.height / 2)
+    val span = size.width - 2 * point - 16.dp.toPx()
+    if (span <= 0f) return
+    val n = if (size.width > 220.dp.toPx()) 3 else 2
+    repeat(n) { i ->
+        val k = seed * 7 + i * 13
+        val drip = Drip(
+            x = point + 8.dp.toPx() + span * ((i + 0.15f + 0.7f * hash01(k)) / n),
+            width = (4f + 3f * hash01(k + 1)).dp.toPx(),
+            maxLen = (7f + 16f * hash01(k + 2)).dp.toPx(),
+            fall = (40f + 50f * hash01(k + 3)).dp.toPx(),
+            period = 5f + 7f * hash01(k + 4),
+            phase = hash01(k + 5),
+        )
+        drawDrip(drip, top = size.height - 1.5.dp.toPx(), time = time)
+    }
 }
 
 private fun DrawScope.drawGhost(press: Float) {
