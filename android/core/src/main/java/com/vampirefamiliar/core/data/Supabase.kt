@@ -84,7 +84,9 @@ class StorageRepository {
         val uid = Backend.client.auth.currentUserOrNull()?.id ?: "anon"
         val path = "$uid/${UUID.randomUUID()}.jpg"
         val bucket = Backend.client.storage.from("avatars")
-        bucket.upload(path, bytes) { upsert = true }
+        // Sin upsert: el bucket solo deja insertar (upsert pide además permiso de lectura y edición)
+        // y la ruta es nueva cada vez, así que nunca pisa nada.
+        bucket.upload(path, bytes) { upsert = false }
         return bucket.publicUrl(path)
     }
 }
@@ -121,7 +123,9 @@ class ItemRepository(private val characters: CharacterRepository = CharacterRepo
         val uid = Backend.client.auth.currentUserOrNull()?.id ?: "anon"
         val path = "$uid/${UUID.randomUUID()}.jpg"
         val bucket = Backend.client.storage.from("items")
-        bucket.upload(path, bytes) { upsert = true }
+        // Sin upsert: el bucket solo deja insertar (upsert pide además permiso de lectura y edición)
+        // y la ruta es nueva cada vez, así que nunca pisa nada.
+        bucket.upload(path, bytes) { upsert = false }
         return bucket.publicUrl(path)
     }
 }
