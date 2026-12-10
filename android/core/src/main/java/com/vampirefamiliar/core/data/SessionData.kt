@@ -1,5 +1,6 @@
 package com.vampirefamiliar.core.data
 
+import com.vampirefamiliar.core.model.DamageType
 import com.vampirefamiliar.core.model.MapLocation
 import com.vampirefamiliar.core.model.TokenSide
 import io.github.jan.supabase.auth.auth
@@ -56,8 +57,46 @@ data class SessionRow(
     val combat: CombatInfo = CombatInfo(),
 )
 
+/** Una ficha en el orden de iniciativa. */
 @Serializable
-data class CombatInfo(val active: Boolean = false, val round: Int = 0)
+data class InitiativeEntry(val tokenId: String, val value: Int)
+
+/**
+ * Estado del combate (jsonb de vf_sessions): ronda, orden de iniciativa de mayor a menor y a quién
+ * le toca ([current] indexa [order]).
+ */
+@Serializable
+data class CombatInfo(
+    val active: Boolean = false,
+    val round: Int = 0,
+    val order: List<InitiativeEntry> = emptyList(),
+    val current: Int = 0,
+) {
+    val currentTokenId: String? get() = if (active) order.getOrNull(current)?.tokenId else null
+}
+
+/**
+ * Lo que queda en el registro de la sesión. Un ataque de un jugador viaja así hasta la tablet:
+ * los jugadores no pueden escribir la ficha de un enemigo, así que el Narrador aplica el daño
+ * ([applied] = false) cuando le llega.
+ */
+@Serializable
+data class CombatEvent(
+    val text: String,
+    @SerialName("target_character_id") val targetCharacterId: String? = null,
+    @SerialName("damage_type") val damageType: DamageType? = null,
+    val amount: Int = 0,
+    val applied: Boolean = true,
+)
+
+@Serializable
+data class EventRow(
+    val id: Long? = null,
+    @SerialName("session_id") val sessionId: String,
+    @SerialName("author_id") val authorId: String? = null,
+    val kind: String,
+    val payload: CombatEvent,
+)
 
 @Serializable
 data class TokenRow(
@@ -224,6 +263,29 @@ class SessionRepository(private val characters: CharacterRepository = CharacterR
     suspend fun charactersFor(ids: List<String>): List<CharacterRow> =
         if (ids.isEmpty()) emptyList()
         else Backend.client.from("vf_characters").select { filter { isIn("id", ids) } }.decodeList()
+
+    // Registro de combate ---------------------------------------------------------
+    private val events get() = Backend.client.from("vf_events")
+
+    suspend fun postEvent(sessionId: String, kind: String, payload: CombatEvent) {
+        events.insert(EventRow(sessionId = sessionId, kind = kind, payload = payload))
+    }
+
+    /** Eventos de la sesión posteriores a [afterId] (los últimos [limit] si es null), del más viejo al más nuevo. */
+    suspend fun eventsAfter(sessionId: String, afterId: Long?, limit: Long = 30): List<EventRow> =
+        events.select {
+            filter { eq("session_id", sessionId); if (afterId != null) gt("id", afterId) }
+            order("id", Order.DESCENDING); limit(limit)
+        }.decodeList<EventRow>().reversed()
+
+    /** Avisa cada vez que se agrega algo al registro de la sesión. */
+    fun eventInserts(sessionId: String): Flow<Unit> = callbackFlow {
+        val channel = Backend.client.channel("vf-events-$sessionId")
+        channel.postgresChangeFlow<PostgresAction.Insert>("public") { table = "vf_events"; filter("session_id", FilterOperator.EQ, sessionId) }
+            .onEach { trySend(Unit) }.launchIn(this)
+        launch { channel.subscribe() }
+        awaitClose { CoroutineScope(Dispatchers.IO).launch { Backend.client.realtime.removeChannel(channel) } }
+    }
 
     /**
      * Emits whenever anything that the board shows changes (tokens, sheets, session, maps).

@@ -1,6 +1,15 @@
 package com.vampirefamiliar.core.ui.map
 
 import com.vampirefamiliar.core.data.friendly
+import com.vampirefamiliar.core.rules.Weapon
+import com.vampirefamiliar.core.rules.InventoryRules
+import com.vampirefamiliar.core.rules.Health
+import com.vampirefamiliar.core.rules.Dice
+import com.vampirefamiliar.core.model.DamageType
+import com.vampirefamiliar.core.model.Attribute
+import com.vampirefamiliar.core.data.InitiativeEntry
+import com.vampirefamiliar.core.data.EventRow
+import com.vampirefamiliar.core.data.CombatEvent
 import android.graphics.BitmapFactory
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
@@ -41,6 +50,9 @@ data class BoardToken(val token: TokenRow, val row: CharacterRow) {
     val id get() = token.id!!
 }
 
+/** Ataque en curso: quién ataca y con qué; falta elegir el objetivo en el mapa. */
+data class Targeting(val attackerId: String, val weapon: Weapon)
+
 data class SessionState(
     val session: SessionRow? = null,
     val map: MapRow? = null,
@@ -50,9 +62,15 @@ data class SessionState(
     val selectedId: String? = null,
     val loading: Boolean = true,
     val message: String? = null,
+    /** Eligiendo a quién atacar en el mapa. */
+    val targeting: Targeting? = null,
+    /** Últimas líneas del registro de combate. */
+    val log: List<EventRow> = emptyList(),
 ) {
     val selected get() = tokens.firstOrNull { it.id == selectedId }
     val inCombat get() = session?.combat?.active == true
+    val combat get() = session?.combat ?: CombatInfo()
+    val currentTokenId get() = combat.currentTokenId
     val mapVisible get() = map != null && image != null
 }
 
@@ -71,6 +89,36 @@ class SessionViewModel(
     init {
         reload()
         sessions.changes(sessionId).debounce(250).onEach { reload() }.launchIn(viewModelScope)
+        viewModelScope.launch {
+            // Lo viejo del registro se muestra pero no se vuelve a aplicar.
+            val first = runCatching { sessions.eventsAfter(sessionId, null) }.getOrDefault(emptyList())
+            lastEventId = first.lastOrNull()?.id
+            _state.update { it.copy(log = first) }
+            sessions.eventInserts(sessionId).debounce(150).onEach { pullEvents() }.launchIn(viewModelScope)
+        }
+    }
+
+    private var lastEventId: Long? = null
+
+    /** Trae lo nuevo del registro: lo muestra y, en la tablet, aplica el daño que mandaron los jugadores. */
+    private suspend fun pullEvents() {
+        val fresh = runCatching { sessions.eventsAfter(sessionId, lastEventId) }.getOrNull().orEmpty()
+        if (fresh.isEmpty()) return
+        lastEventId = fresh.last().id
+        _state.update { it.copy(log = (it.log + fresh).takeLast(30)) }
+        fresh.filter { it.authorId != myUserId }.forEach { e ->
+            say(e.payload.text)
+            if (isMaster && !e.payload.applied) applyDamage(e.payload)
+        }
+    }
+
+    private suspend fun applyDamage(e: CombatEvent) {
+        val type = e.damageType ?: return
+        if (e.amount <= 0) return
+        val row = _state.value.tokens.firstOrNull { it.row.id == e.targetCharacterId }?.row
+            ?: e.targetCharacterId?.let { sessions.charactersFor(listOf(it)).firstOrNull() } ?: return
+        val sheet = row.sheet.copy(damage = Health.applyDamage(row.sheet.damage, type, e.amount))
+        runCatching { characters.save(row.copy(sheet = sheet)) }.onFailure { say("No se pudo aplicar el daño: ${it.friendly()}") }
     }
 
     fun reload() = viewModelScope.launch {
@@ -88,7 +136,7 @@ class SessionViewModel(
                 else -> maps.image(map.imagePath).let { BitmapFactory.decodeByteArray(it, 0, it.size).asImageBitmap() }
             }
             val mapList = if (isMaster) maps.list(session.chronicleId) else emptyList()
-            SessionState(session, map, image, board, mapList, current.selectedId, loading = false, message = current.message)
+            current.copy(session = session, map = map, image = image, tokens = board, maps = mapList, loading = false)
         }.onSuccess { s -> _state.value = s }
             .onFailure { e -> _state.update { it.copy(loading = false, message = e.friendly()) } }
     }
@@ -143,12 +191,73 @@ class SessionViewModel(
     // Master ---------------------------------------------------------------
     fun unlock(tokenId: String) { if (isMaster) edit(tokenId) { it.copy(turn = it.turn.copy(actionsLocked = false, lockReason = "")) } }
 
-    fun startCombat() = master { sessions.setCombat(sessionId, CombatInfo(active = true, round = 1)); resetTurns() }
-    fun endCombat() = master { sessions.setCombat(sessionId, CombatInfo(active = false, round = 0)); resetTurns() }
-    fun nextTurn() = master {
-        val c = _state.value.session?.combat ?: CombatInfo()
-        sessions.setCombat(sessionId, c.copy(round = c.round + 1))
+    // Combate -------------------------------------------------------------------
+
+    /** Iniciativa de todos los que están en el mapa: Destreza + Astucia + 1d10 − heridas, de mayor a menor. */
+    private fun rollInitiative(): List<InitiativeEntry> =
+        _state.value.tokens.map { t ->
+            val c = t.row.sheet
+            val value = Dice.initiative(c.attrEffective(Attribute.DEXTERITY), c.attr(Attribute.WITS), Health.dicePenalty(c.damage))
+            InitiativeEntry(t.id, value) to c.attr(Attribute.WITS)
+        }.sortedWith(compareByDescending<Pair<InitiativeEntry, Int>> { it.first.value }.thenByDescending { it.second }).map { it.first }
+
+    fun startCombat() = master {
+        val order = rollInitiative()
+        sessions.setCombat(sessionId, CombatInfo(active = true, round = 1, order = order, current = 0))
         resetTurns()
+        log("Empieza el combate. Iniciativa: " + order.joinToString { "${nameOf(it.tokenId)} ${it.value}" })
+    }
+
+    fun endCombat() = master {
+        sessions.setCombat(sessionId, CombatInfo())
+        resetTurns()
+        log("Termina el combate.")
+    }
+
+    /** Pasa al siguiente en la iniciativa; después del último empieza otra ronda con iniciativa nueva. */
+    fun nextTurn() = master {
+        val c = _state.value.combat
+        if (!c.active) return@master
+        if (c.current + 1 < c.order.size) {
+            sessions.setCombat(sessionId, c.copy(current = c.current + 1))
+        } else {
+            val order = rollInitiative()
+            sessions.setCombat(sessionId, c.copy(round = c.round + 1, order = order, current = 0))
+            resetTurns()
+            log("Ronda ${c.round + 1}. Iniciativa: " + order.joinToString { "${nameOf(it.tokenId)} ${it.value}" })
+        }
+    }
+
+    private fun nameOf(tokenId: String) = token(tokenId)?.row?.sheet?.name?.ifBlank { "Sin nombre" } ?: "?"
+
+    /** Fuera de combate cualquiera actúa; en combate, el Narrador siempre y cada jugador en su turno. */
+    fun canAct(t: BoardToken): Boolean = isMaster || !_state.value.inCombat || _state.value.currentTokenId == t.id
+
+    fun startTargeting(attackerId: String, weapon: Weapon) = _state.update { it.copy(targeting = Targeting(attackerId, weapon), selectedId = null) }
+    fun cancelTargeting() = _state.update { it.copy(targeting = null) }
+
+    /**
+     * Cierra un ataque: gasta la bala, deja el daño en la ficha del objetivo (o se lo pasa al
+     * Narrador si quien ataca es un jugador) y lo anota en el registro.
+     */
+    fun finishAttack(attackerId: String, targetId: String, weapon: Weapon, shots: Int, damage: Int, type: DamageType, text: String) {
+        val attacker = token(attackerId) ?: return
+        val target = token(targetId) ?: return
+        if (shots > 0) {
+            val idx = attacker.row.sheet.inventory.indexOfFirst { it.equipped && it.item.asWeapon()?.id == weapon.id && it.ammo != null }
+            if (idx >= 0) updateSheet(attackerId, InventoryRules.shoot(attacker.row.sheet, idx, shots))
+        }
+        val direct = isMaster || target.row.ownerId == myUserId
+        if (direct && damage > 0) updateSheet(targetId, target.row.sheet.copy(damage = Health.applyDamage(target.row.sheet.damage, type, damage)))
+        viewModelScope.launch {
+            runCatching {
+                sessions.postEvent(sessionId, "attack", CombatEvent(text, target.row.id, type, damage, applied = direct || damage == 0))
+            }.onFailure { say("No se pudo anotar el ataque: ${it.friendly()}") }
+        }
+    }
+
+    private suspend fun log(text: String) {
+        runCatching { sessions.postEvent(sessionId, "note", CombatEvent(text)) }
     }
 
     /** End of scene: blood boosts wear off. */

@@ -100,7 +100,7 @@ fun TokenRadial(vm: SessionViewModel, token: BoardToken, center: Offset, inComba
         val known = c.disciplines.count { it.value > 0 }
         if (known > 0) add(RadialItem("disciplines", "Disciplinas", Icons.Filled.AutoAwesome, "$known", enabled = !locked, tint = Palette.Gold))
         add(RadialItem("abilities", "Habilidades", Icons.Filled.Checklist, enabled = !locked))
-        add(RadialItem("attack", "Atacar", Icons.Filled.SportsMma, enabled = !locked, tint = Palette.BloodBright))
+        add(RadialItem("attack", "Atacar", Icons.Filled.SportsMma, enabled = !locked && vm.canAct(token), tint = Palette.BloodBright))
         add(RadialItem("inventory", "Inventario", Icons.Filled.Backpack))
         add(RadialItem("sheet", "Hoja", Icons.Filled.Description))
         if (vm.isMaster && c.turn.actionsLocked) add(RadialItem("unlock", "Desbloquear", Icons.Filled.LockOpen, tint = Palette.Gold))

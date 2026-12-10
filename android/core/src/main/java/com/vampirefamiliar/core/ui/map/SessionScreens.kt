@@ -48,6 +48,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.shape.CircleShape
+import com.vampirefamiliar.core.ui.ChamferShape
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.vampirefamiliar.core.data.CharacterRow
 import com.vampirefamiliar.core.model.LocationIcon
@@ -107,12 +110,18 @@ fun MasterSessionScreen(sessionId: String, onNewSession: () -> Unit = {}, prepMa
                 Column {
                     val combat = state.session?.combat
                     SectionTitle("Combate", if (combat?.active == true) "Ronda ${combat.round}" else "Fuera de combate")
+                    if (combat?.active == true) {
+                        val now = state.tokens.firstOrNull { it.id == state.currentTokenId }
+                        Text("Turno de ${now?.row?.sheet?.name?.ifBlank { "?" } ?: "—"}", Modifier.padding(top = 8.dp),
+                            style = MaterialTheme.typography.titleSmall, color = Palette.Gold)
+                    } else Text("Al iniciar se tira la iniciativa de todos los que están en el mapa.", Modifier.padding(top = 8.dp),
+                        style = MaterialTheme.typography.bodySmall, color = Palette.Ash)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
                         if (combat?.active == true) {
-                            GothicButton(onClick = vm::nextTurn) { Text("Nuevo turno") }
+                            GothicButton(onClick = vm::nextTurn) { Text("Siguiente") }
                             IronButton(onClick = vm::endCombat) { Text("Terminar") }
                         } else {
-                            GothicButton(onClick = vm::startCombat) { Text("Iniciar combate") }
+                            GothicButton(onClick = vm::startCombat, enabled = state.tokens.isNotEmpty()) { Text("Iniciar combate") }
                         }
                     }
                     GhostButton(onClick = vm::endScene) { Text("Fin de escena (se pierden los aumentos de sangre)", color = Palette.Ash) }
@@ -145,6 +154,15 @@ fun MasterSessionScreen(sessionId: String, onNewSession: () -> Unit = {}, prepMa
                         }
                     }
                     GothicButton(onClick = { adding = true }, modifier = Modifier.fillMaxWidth()) { Text("Agregar al mapa") }
+                }
+            }
+            if (state.log.isNotEmpty()) GothicPanel(Modifier.fillMaxWidth()) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    SectionTitle("Registro")
+                    state.log.takeLast(8).asReversed().forEach { e ->
+                        Text(e.payload.text, style = MaterialTheme.typography.bodySmall,
+                            color = if (e.kind == "attack" && e.payload.amount > 0) Palette.Bone else Palette.Ash)
+                    }
                 }
             }
             state.selected?.let { t ->
@@ -227,16 +245,74 @@ private fun Board(
         }
         return
     }
-    MapBoard(
-        map, image, state.tokens, vm.isMaster, state.selectedId,
-        canDrag = vm::canDrag, onSelect = vm::select, onMove = vm::move, onMessage = vm::say,
-        onLongPressEmpty = onLongPressEmpty, onLocationTap = onLocationTap,
-        selectedOverlay = { t, center ->
-            if (vm.canControl(t)) TokenRadial(vm, t, center, state.inCombat, onDismiss = { vm.select(null) })
-        },
-        loadTile = { vm.tile(map, it) },
-        onViewCenter = vm::setViewCenter,
-    )
+    var attackOn by remember { mutableStateOf<String?>(null) }
+    val targeting = state.targeting
+    Box(Modifier.fillMaxSize()) {
+        MapBoard(
+            map, image, state.tokens, vm.isMaster, state.selectedId,
+            canDrag = vm::canDrag, onSelect = vm::select, onMove = vm::move, onMessage = vm::say,
+            onLongPressEmpty = onLongPressEmpty, onLocationTap = onLocationTap,
+            selectedOverlay = { t, center ->
+                if (vm.canControl(t)) TokenRadial(vm, t, center, state.inCombat, onDismiss = { vm.select(null) })
+            },
+            loadTile = { vm.tile(map, it) },
+            onViewCenter = vm::setViewCenter,
+            targeting = targeting?.let { TargetingView(it.attackerId, it.weapon.rangeMeters.takeIf { r -> it.weapon.isRanged && r > 0 } ?: it.weapon.maxRangeMeters, it.weapon.maxRangeMeters) },
+            onTarget = { attackOn = it },
+            currentTurnId = state.currentTokenId,
+        )
+        if (state.inCombat) InitiativeStrip(state, vm.isMaster, Modifier.align(Alignment.TopCenter).padding(top = if (vm.isMaster) 12.dp else 60.dp))
+        if (targeting != null && attackOn == null) TargetingBanner(state, targeting, vm::cancelTargeting, Modifier.align(Alignment.BottomCenter).padding(bottom = 24.dp))
+    }
+    val attacker = targeting?.let { vm.token(it.attackerId) }
+    val target = attackOn?.let { vm.token(it) }
+    if (targeting != null && attacker != null && target != null) {
+        AttackFlow(vm, attacker, target, targeting.weapon, onClose = { attackOn = null; vm.cancelTargeting() })
+    }
+}
+
+/** Orden de iniciativa arriba del mapa; el que tiene el turno, resaltado. */
+@Composable
+private fun InitiativeStrip(state: SessionState, isMaster: Boolean, modifier: Modifier) {
+    val combat = state.combat
+    Row(
+        modifier.background(Palette.Abyss.copy(alpha = 0.88f), ChamferShape(8.dp)).border(1.dp, Palette.DeepRed, ChamferShape(8.dp))
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text("RONDA ${combat.round}", style = MaterialTheme.typography.labelLarge, color = Palette.BloodBright)
+        combat.order.forEachIndexed { i, e ->
+            val t = state.tokens.firstOrNull { it.id == e.tokenId } ?: return@forEachIndexed
+            if (t.token.hidden && !isMaster) return@forEachIndexed
+            val now = i == combat.current
+            Row(
+                Modifier.then(if (now) Modifier.background(Color(0xCC5E0910), ChamferShape(5.dp)).border(1.dp, Palette.Gold, ChamferShape(5.dp)) else Modifier)
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Box(Modifier.size(8.dp).background(t.token.side.color(), CircleShape))
+                Text(t.row.sheet.name.ifBlank { "?" }, style = MaterialTheme.typography.bodySmall, color = if (now) Palette.Bone else Palette.Ash, maxLines = 1)
+                Text("${e.value}", style = MaterialTheme.typography.labelLarge, color = if (now) Palette.Gold else Palette.Ash)
+            }
+        }
+    }
+}
+
+/** Aviso mientras se elige objetivo, con la opción de cancelar. */
+@Composable
+private fun TargetingBanner(state: SessionState, t: Targeting, onCancel: () -> Unit, modifier: Modifier) {
+    val name = state.tokens.firstOrNull { it.id == t.attackerId }?.row?.sheet?.name.orEmpty()
+    Row(
+        modifier.background(Palette.Abyss.copy(alpha = 0.92f), ChamferShape(8.dp)).border(1.dp, Palette.BloodBright, ChamferShape(8.dp))
+            .padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Column {
+            Text("Elegí a quién ataca $name", style = MaterialTheme.typography.titleSmall)
+            Text("${t.weapon.name} · alcance ${fmtMeters(t.weapon.maxRangeMeters)} m", style = MaterialTheme.typography.bodySmall, color = Palette.Ash)
+        }
+        GhostButton(onClick = onCancel) { Text("Cancelar") }
+    }
 }
 
 /** First level of token info (the radial menu builds on top of this). */

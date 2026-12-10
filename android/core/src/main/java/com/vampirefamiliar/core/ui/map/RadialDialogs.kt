@@ -83,12 +83,7 @@ fun RadialDialogs(vm: SessionViewModel, token: BoardToken, modal: RadialModal, i
             RadialModal.Health -> HealthContent(vm, token, c)
             RadialModal.Abilities -> AbilitiesContent(vm, token, c)
             RadialModal.Inventory -> InventoryContent(vm, token, c)
-            RadialModal.Attack -> {
-                SectionTitle("Atacar")
-                Text("El ataque paso a paso (alcance en el mapa, objetivos y daño automático) llega con el módulo de combate.",
-                    Modifier.padding(top = 12.dp), color = Palette.Ash)
-                c.weapons.forEach { Text("• ${it.name}") }
-            }
+            RadialModal.Attack -> AttackContent(vm, token, c, onClose)
             is RadialModal.Power -> PowerContent(vm, token, c, modal)
             RadialModal.Sheet -> Unit
         }
@@ -354,6 +349,36 @@ private fun InventoryContent(vm: SessionViewModel, token: BoardToken, c: Charact
                 val (next, err) = InventoryRules.toggleEquip(c, i)
                 if (err != null) feedback = err else vm.updateSheet(token.id, next)
             }) { Text(if (e.equipped) "Guardar" else "Equipar") }
+        }
+    }
+}
+
+// ---------------------------------------------------------------- Ataque
+
+/** Elegir con qué atacar: las armas en mano, puños y mordisco. Después se elige el objetivo en el mapa. */
+@Composable
+private fun AttackContent(vm: SessionViewModel, token: BoardToken, c: Character, onClose: () -> Unit) {
+    SectionTitle("Atacar", "Elegí el arma")
+    val inHand = c.inventory.filter { it.equipped }.mapNotNull { e -> e.item.asWeapon()?.let { it to e.ammo } }
+    val options = inHand + listOf(com.vampirefamiliar.core.rules.Weapon.FISTS to null, com.vampirefamiliar.core.rules.Weapon.BITE to null)
+    if (inHand.isEmpty()) Text("No tiene armas en mano: equipalas desde el Inventario.", style = MaterialTheme.typography.bodySmall, color = Palette.Ash)
+    options.forEach { (w, ammo) ->
+        val plan = com.vampirefamiliar.core.rules.CombatRules.attackPool(c, w, if (w.isRanged) w.rangeMeters / 2 else 1.0)
+        Row(
+            Modifier.fillMaxWidth().border(1.dp, Palette.DeepRed).clickable(enabled = ammo != 0) {
+                vm.startTargeting(token.id, w); onClose()
+            }.padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(w.name, style = MaterialTheme.typography.titleSmall)
+                Text(
+                    "${plan.pool} dados · dif ${plan.difficulty} · daño ${w.damage}${if (w.addsStrength) "+Fue" else ""} ${w.damageType.symbol}" +
+                        if (w.isRanged) " · ${fmtMeters(w.rangeMeters)} m" else " · cuerpo a cuerpo",
+                    style = MaterialTheme.typography.bodySmall, color = Palette.Ash,
+                )
+            }
+            ammo?.let { Text(if (it == 0) "Sin balas" else "$it balas", style = MaterialTheme.typography.bodySmall, color = if (it == 0) Palette.BloodBright else Palette.Gold) }
         }
     }
 }

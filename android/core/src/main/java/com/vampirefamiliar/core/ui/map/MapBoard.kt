@@ -13,6 +13,12 @@ import androidx.compose.ui.unit.Dp
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.sin
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -151,8 +157,14 @@ fun MapBoard(
     loadTile: suspend (MapTile) -> ImageBitmap? = { null },
     /** Centro de lo que se está viendo, en metros: ahí aparece lo que se agrega. */
     onViewCenter: (xM: Double, yM: Double) -> Unit = { _, _ -> },
+    /** Eligiendo objetivo: se marcan los alcances del atacante y solo se pueden tocar los que llegan. */
+    targeting: TargetingView? = null,
+    onTarget: (tokenId: String) -> Unit = {},
+    /** A quién le toca en combate: lleva un halo. */
+    currentTurnId: String? = null,
     modifier: Modifier = Modifier,
 ) {
+    val targetingNow by rememberUpdatedState(targeting)
     val density = LocalDensity.current
     // meters per image pixel (the capture is north-up and axis aligned)
     val mpp = map.widthM / image.width
@@ -317,6 +329,25 @@ fun MapBoard(
             }
         }
 
+        // Alcance del arma mientras se elige objetivo.
+        val aim = targeting?.let { tv -> tokens.firstOrNull { it.id == tv.attackerId }?.let { tv to it } }
+        if (aim != null) {
+            val (tv, attacker) = aim
+            val c0 = toScreen(attacker.token.xM, attacker.token.yM)
+            val pulse by rememberInfiniteTransition("aim").animateFloat(0.4f, 1f, infiniteRepeatable(tween(900), RepeatMode.Reverse), "pulse")
+            Canvas(Modifier.fillMaxSize()) {
+                drawRect(Color.Black.copy(alpha = 0.25f))
+                val maxR = metersToPx(tv.maxM)
+                drawCircle(Palette.BloodBright.copy(alpha = 0.08f), maxR, c0)
+                drawCircle(Palette.BloodBright.copy(alpha = 0.7f), maxR, c0,
+                    style = Stroke(2.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(16f, 12f))))
+                if (tv.effectiveM < tv.maxM) {
+                    drawCircle(Palette.Gold.copy(alpha = 0.10f), metersToPx(tv.effectiveM), c0)
+                    drawCircle(Palette.Gold.copy(alpha = 0.6f + 0.4f * pulse), metersToPx(tv.effectiveM), c0, style = Stroke(2.dp.toPx()))
+                }
+            }
+        }
+
         // Special locations.
         map.locations.filter { isMaster || !it.hidden }.forEach { loc ->
             val p = toScreen(loc.xM, loc.yM)
@@ -374,6 +405,9 @@ fun MapBoard(
                 with(density) { (abs(sin(done * steps * PI)) * m.bounce.toPx()).toFloat() }
             } ?: 0f
             val p = toScreen(pos.value.x.toDouble(), pos.value.y.toDouble()) - Offset(0f, bob)
+            val reachable = aim == null || t.id == aim.first.attackerId ||
+                hypot(aim.second.token.xM - t.token.xM, aim.second.token.yM - t.token.yM) <= aim.first.maxM
+            val myTurn = t.id == currentTurnId
             if (moving != null) Canvas(Modifier.fillMaxSize()) {
                 drawLine(moving.color.copy(alpha = 0.7f), toScreen(moving.from.x.toDouble(), moving.from.y.toDouble()), p + Offset(0f, bob),
                     3.dp.toPx(), cap = StrokeCap.Round, pathEffect = PathEffect.dashPathEffect(floatArrayOf(14f, 10f)))
@@ -384,10 +418,21 @@ fun MapBoard(
                     val placeable = measurable.measure(constraints)
                     layout(placeable.width, placeable.height) { placeable.place((p.x - placeable.width / 2f).roundToInt(), (p.y - tokenPx / 2).roundToInt()) }
                 }
-                    .alpha(if (t.token.hidden) 0.5f else 1f)
-                    .pointerInput(t.id) { detectTapGestures { pinned = null; onSelect(t.id) } }
-                    .pointerInput(t.id, t.token.xM, t.token.yM, canDrag(t)) {
-                        if (!canDrag(t)) return@pointerInput
+                    .alpha(if (!reachable) 0.3f else if (t.token.hidden) 0.5f else 1f)
+                    .pointerInput(t.id) {
+                        detectTapGestures {
+                            pinned = null
+                            val tv = targetingNow
+                            if (tv == null) onSelect(t.id)
+                            else if (t.id != tv.attackerId) {
+                                val a = tokens.firstOrNull { it.id == tv.attackerId }
+                                val d = a?.let { hypot(it.token.xM - t.token.xM, it.token.yM - t.token.yM) } ?: Double.MAX_VALUE
+                                if (d <= tv.maxM) onTarget(t.id) else onMessage("Fuera de alcance (${fmtMeters(d)} m)")
+                            }
+                        }
+                    }
+                    .pointerInput(t.id, t.token.xM, t.token.yM, canDrag(t), targeting != null) {
+                        if (!canDrag(t) || targeting != null) return@pointerInput
                         detectDragGesturesAfterLongPress(
                             onDragStart = {
                                 pinned = null
@@ -420,7 +465,14 @@ fun MapBoard(
             ) {
                 val selected = t.id == selectedId
                 Box(
-                    Modifier.size(tokenSize).clip(CircleShape).background(Palette.Night)
+                    Modifier.size(tokenSize)
+                        .drawBehind {
+                            // Halo dorado para quien tiene el turno; mira roja para los objetivos posibles.
+                            if (myTurn) drawCircle(Palette.Gold.copy(alpha = 0.55f), size.minDimension / 2 + 7.dp.toPx(), style = Stroke(3.dp.toPx()))
+                            if (aim != null && reachable && t.id != aim.first.attackerId)
+                                drawCircle(Palette.BloodBright, size.minDimension / 2 + 5.dp.toPx(), style = Stroke(2.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f))))
+                        }
+                        .clip(CircleShape).background(Palette.Night)
                         .border(if (selected) (if (compact) 3.dp else 4.dp) else (if (compact) 1.5.dp else 2.5.dp), if (selected) Palette.Bone else t.token.side.color(), CircleShape),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -445,6 +497,9 @@ fun MapBoard(
 }
 
 private const val TOKEN_METERS = 2.5
+
+/** Alcances para marcar en el mapa mientras se elige a quién atacar. */
+data class TargetingView(val attackerId: String, val effectiveM: Double, val maxM: Double)
 
 /** Cómo se anima un movimiento: velocidad en m/s, largo del paso y altura del rebote. */
 private data class Gait(
