@@ -244,7 +244,9 @@ class SessionViewModel(
         val attacker = token(attackerId) ?: return
         val target = token(targetId) ?: return
         if (shots > 0) {
-            val idx = attacker.row.sheet.inventory.indexOfFirst { it.equipped && it.item.asWeapon()?.id == weapon.id && it.ammo != null }
+            val inv = attacker.row.sheet.inventory
+            val idx = inv.indexOfFirst { it.equipped && it.item.asWeapon()?.id == weapon.id && it.ammo != null }
+                .takeIf { it >= 0 } ?: inv.indexOfFirst { it.item.asWeapon()?.id == weapon.id && it.ammo != null }
             if (idx >= 0) updateSheet(attackerId, InventoryRules.shoot(attacker.row.sheet, idx, shots))
         }
         val direct = isMaster || target.row.ownerId == myUserId

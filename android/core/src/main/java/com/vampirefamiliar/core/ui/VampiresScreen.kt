@@ -37,6 +37,9 @@ fun VampiresScreen(isMaster: Boolean, columns: Int, onEditorOpen: (Boolean) -> U
     // Una sola vez, el Narrador trae los vampiros de la versión web.
     if (isMaster) LaunchedEffect(Unit) {
         val prefs = context.getSharedPreferences("vf", Context.MODE_PRIVATE)
+        // Los ya importados: armas a la mano y cargadas (una sola vez).
+        if (!prefs.getBoolean("legacy_weapons_v1", false)) runCatching { LegacyImport.fixImportedWeapons() }
+            .onSuccess { n -> prefs.edit().putBoolean("legacy_weapons_v1", true).apply(); if (n > 0) refresh++ }
         if (prefs.getBoolean("legacy_import_v1", false)) return@LaunchedEffect
         runCatching { LegacyImport.run() }
             .onSuccess { n ->

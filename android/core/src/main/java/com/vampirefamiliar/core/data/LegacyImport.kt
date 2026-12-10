@@ -14,6 +14,7 @@ import com.vampirefamiliar.core.model.Item
 import com.vampirefamiliar.core.model.ItemCategory
 import com.vampirefamiliar.core.model.MeritFlaw
 import com.vampirefamiliar.core.model.Virtue
+import com.vampirefamiliar.core.rules.InventoryRules
 import com.vampirefamiliar.core.rules.Weapon
 import com.vampirefamiliar.core.rules.WeaponKind
 import io.github.jan.supabase.auth.auth
@@ -137,12 +138,43 @@ object LegacyImport {
             bloodCurrent = o.int("blood_pool_current") ?: o.int("blood_pool") ?: 10,
             damage = List(damage) { DamageType.BASHING },
             experienceTotal = o.int("experience") ?: 0,
-            inventory = (o["inventory_ids"] as? JsonArray).orEmpty().mapNotNull { e ->
+            inventory = readyWeapons((o["inventory_ids"] as? JsonArray).orEmpty().mapNotNull { e ->
                 (e as? JsonPrimitive)?.content?.let(items::get)?.let { InventoryEntry(it) }
-            },
+            }),
             creation = CreationInfo(bonusFreebies = o.int("extra_freebies") ?: 0, finalized = locked),
             notes = notes,
         )
+    }
+
+    /**
+     * La web no sabía de armas en mano ni de balas: se equipan hasta 2 armas (primero las de fuego)
+     * y las de fuego quedan con el cargador lleno.
+     */
+    fun readyWeapons(inventory: List<InventoryEntry>): List<InventoryEntry> {
+        val hands = inventory.withIndex().filter { it.value.item.weapon != null }
+            .sortedByDescending { it.value.item.weapon?.kind == WeaponKind.FIREARM }.take(InventoryRules.MAX_EQUIPPED_WEAPONS).map { it.index }
+        val alreadyEquipped = inventory.any { it.equipped && it.item.weapon != null }
+        return inventory.mapIndexed { i, e ->
+            val clip = e.item.weapon?.clip?.takeIf { it > 0 }
+            e.copy(
+                equipped = e.equipped || (!alreadyEquipped && i in hands),
+                ammo = e.ammo ?: clip,
+            )
+        }
+    }
+
+    /** Arreglo de una vez para los vampiros ya traídos: arma en mano y balas. Devuelve cuántos cambió. */
+    suspend fun fixImportedWeapons(): Int {
+        val repo = CharacterRepository()
+        var fixed = 0
+        repo.list().filter { it.sheet.notes.contains("Importado de la versión web.") }.forEach { row ->
+            val ready = readyWeapons(row.sheet.inventory)
+            if (ready != row.sheet.inventory) {
+                repo.save(row.copy(sheet = row.sheet.copy(inventory = ready)))
+                fixed++
+            }
+        }
+        return fixed
     }
 
     /** "+5 Letales", "+1 (Letal)", "+6/7 Letales": arma de fuego si tira 3 dados o más, si no cuerpo a cuerpo. */

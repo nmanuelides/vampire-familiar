@@ -359,9 +359,11 @@ private fun InventoryContent(vm: SessionViewModel, token: BoardToken, c: Charact
 @Composable
 private fun AttackContent(vm: SessionViewModel, token: BoardToken, c: Character, onClose: () -> Unit) {
     SectionTitle("Atacar", "Elegí el arma")
-    val inHand = c.inventory.filter { it.equipped }.mapNotNull { e -> e.item.asWeapon()?.let { it to e.ammo } }
-    val options = inHand + listOf(com.vampirefamiliar.core.rules.Weapon.FISTS to null, com.vampirefamiliar.core.rules.Weapon.BITE to null)
-    if (inHand.isEmpty()) Text("No tiene armas en mano: equipalas desde el Inventario.", style = MaterialTheme.typography.bodySmall, color = Palette.Ash)
+    // Primero las que tiene en mano; después las que lleva encima.
+    val carried = c.inventory.sortedByDescending { it.equipped }.mapNotNull { e -> e.item.asWeapon()?.let { it to e.ammo } }
+        .distinctBy { it.first.id }
+    val options = carried + listOf(com.vampirefamiliar.core.rules.Weapon.FISTS to null, com.vampirefamiliar.core.rules.Weapon.BITE to null)
+    if (carried.isEmpty()) Text("No lleva armas: el Narrador se las agrega desde el Inventario.", style = MaterialTheme.typography.bodySmall, color = Palette.Ash)
     options.forEach { (w, ammo) ->
         val plan = com.vampirefamiliar.core.rules.CombatRules.attackPool(c, w, if (w.isRanged) w.rangeMeters / 2 else 1.0)
         Row(
