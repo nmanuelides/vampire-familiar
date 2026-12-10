@@ -27,6 +27,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.vampirefamiliar.core.ui.ChamferShape
+import androidx.compose.ui.graphics.Color
 import com.vampirefamiliar.core.model.Character
 import com.vampirefamiliar.core.model.DamageType
 import com.vampirefamiliar.core.model.InventoryEntry
@@ -50,9 +52,9 @@ fun InventoryStep(state: EditorState, vm: CharacterEditorViewModel, wide: Boolea
         wide,
         {
             SectionTitle("Inventario", "${c.inventory.sumOf { it.quantity }} objetos")
-            if (c.inventory.isEmpty()) Text("Sin objetos. El Narrador te los asigna.", Modifier.padding(top = 12.dp), color = Palette.Ash)
+            if (c.inventory.isEmpty()) Hint("Sin objetos. El Narrador te los asigna.")
             c.inventory.forEachIndexed { i, e -> EntryRow(e, onEquip = { vm.toggleEquip(i) }, onReload = { vm.reload(i) }, onDrop = { dropping = i }) }
-            if (vm.isMaster) GothicButton(onClick = { adding = true; vm.loadCatalog() }, modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) {
+            if (vm.isMaster) GothicButton(onClick = { adding = true; vm.loadCatalog() }, modifier = Modifier.fillMaxWidth()) {
                 Text("Agregar ítem")
             }
         },
@@ -76,14 +78,15 @@ fun InventoryStep(state: EditorState, vm: CharacterEditorViewModel, wide: Boolea
 private fun EntryRow(e: InventoryEntry, onEquip: () -> Unit, onReload: () -> Unit, onDrop: () -> Unit) {
     val equippable = e.item.weapon != null || e.item.armor != null
     Column(
-        Modifier.fillMaxWidth().padding(top = 10.dp)
-            .border(1.dp, if (e.equipped) Palette.BloodBright else Palette.DeepRed).padding(10.dp),
+        Modifier.fillMaxWidth()
+            .border(1.dp, if (e.equipped) Palette.BloodBright else Color(0xFF3A2224), ChamferShape(6.dp)).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
             ItemThumb(e.item, 44.dp)
             Column(Modifier.weight(1f)) {
                 Text(e.item.name + if (e.quantity > 1) " ×${e.quantity}" else "", style = MaterialTheme.typography.titleMedium)
-                Text(e.item.statLine().uppercase(), style = MaterialTheme.typography.labelSmall, color = Palette.Gold)
+                Text(e.item.statLine(), style = MaterialTheme.typography.bodySmall, color = Palette.Gold)
                 e.ammo?.let { Text("Munición $it / ${e.item.weapon?.clip}", style = MaterialTheme.typography.labelSmall, color = if (it == 0) Palette.BloodBright else Palette.Ash) }
             }
             if (e.equipped) Text("EN USO", style = MaterialTheme.typography.labelSmall, color = Palette.BloodBright)
@@ -104,14 +107,14 @@ private fun CombatPanel(c: Character) {
     inHand.forEach { w ->
         val plan = CombatRules.attackPool(c, w, distanceMeters = if (w.isRanged) w.rangeMeters / 2 else 1.0)
         val dmg = CombatRules.damagePool(c, w, 1)
-        Column(Modifier.padding(top = 10.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(w.name, style = MaterialTheme.typography.titleMedium)
             StatLine("Ataque (${plan.label})", "${plan.pool} dados · dif ${plan.difficulty}")
             StatLine("Daño", "$dmg dados ${w.damageType.symbol} + 1 por éxito extra")
             if (w.isRanged) StatLine("Alcance", "${fmtMeters(w.rangeMeters)} m (máx ${fmtMeters(w.maxRangeMeters)} m)")
         }
     }
-    Column(Modifier.padding(top = 12.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         StatLine("Esquivar", "${CombatRules.dodgePool(c)} dados")
         StatLine("Absorber contundente/letal", "${CombatRules.soakPool(c, DamageType.LETHAL)} dados")
         StatLine("Absorber agravado", "${CombatRules.soakPool(c, DamageType.AGGRAVATED)} dados")

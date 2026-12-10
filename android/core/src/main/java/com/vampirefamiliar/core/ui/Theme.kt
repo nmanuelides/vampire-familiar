@@ -49,9 +49,12 @@ private val typography = Typography(
     titleLarge = TextStyle(fontFamily = Gothic, fontSize = 22.sp, letterSpacing = 1.sp),
     titleMedium = TextStyle(fontFamily = Gothic, fontSize = 18.sp, letterSpacing = 1.sp),
     labelLarge = TextStyle(fontFamily = Gothic, fontSize = 14.sp, letterSpacing = 2.sp),
-    labelSmall = TextStyle(fontSize = 11.sp, letterSpacing = 1.5.sp),
-    bodyLarge = TextStyle(fontSize = 16.sp),
-    bodyMedium = TextStyle(fontSize = 14.sp),
+    titleSmall = TextStyle(fontFamily = Gothic, fontSize = 16.sp, letterSpacing = 0.5.sp),
+    // Datos y texto corrido en serif: acompaña a Fondamento sin perder legibilidad.
+    labelSmall = TextStyle(fontFamily = FontFamily.Serif, fontSize = 11.sp, letterSpacing = 1.sp),
+    bodyLarge = TextStyle(fontFamily = FontFamily.Serif, fontSize = 16.sp, lineHeight = 22.sp),
+    bodyMedium = TextStyle(fontFamily = FontFamily.Serif, fontSize = 14.sp, lineHeight = 20.sp),
+    bodySmall = TextStyle(fontFamily = FontFamily.Serif, fontSize = 12.sp, lineHeight = 16.sp),
 )
 
 private val colors = darkColorScheme(
