@@ -65,6 +65,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import coil3.compose.AsyncImage
 import com.vampirefamiliar.core.data.CharacterRow
 import com.vampirefamiliar.core.data.Lore
+import com.vampirefamiliar.core.data.TraitInfo
 import com.vampirefamiliar.core.model.Ability
 import com.vampirefamiliar.core.model.AbilityGroup
 import com.vampirefamiliar.core.model.Attribute
@@ -303,8 +304,8 @@ private fun ConceptStep(state: EditorState, vm: CharacterEditorViewModel) {
             }
             GothicField(c.concept, vm::setConcept, Modifier.fillMaxWidth(), label = { Text("Concepto") }, singleLine = true)
             GothicField(c.sire, vm::setSire, Modifier.fillMaxWidth(), label = { Text("Sire") }, singleLine = true)
-            Picker("Naturaleza", c.nature.ifBlank { null }, Lore.archetypes, { it }, vm::setNature)
-            Picker("Conducta", c.demeanor.ifBlank { null }, Lore.archetypes, { it }, vm::setDemeanor)
+            Picker("Naturaleza", c.nature.ifBlank { null }, Lore.archetypes, { it }, TraitInfo::archetype, vm::setNature)
+            Picker("Conducta", c.demeanor.ifBlank { null }, Lore.archetypes, { it }, TraitInfo::archetype, vm::setDemeanor)
         },
         {
             SectionTitle("Clan")

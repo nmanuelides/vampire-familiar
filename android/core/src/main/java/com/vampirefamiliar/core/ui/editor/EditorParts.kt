@@ -38,6 +38,15 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.vampirefamiliar.core.ui.popIn
+import com.vampirefamiliar.core.data.TraitInfo
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.window.PopupProperties
+import androidx.compose.ui.window.Popup
 import com.vampirefamiliar.core.model.Priority
 import com.vampirefamiliar.core.rules.Pool
 import com.vampirefamiliar.core.rules.Trait
@@ -159,12 +168,15 @@ fun TraitRow(
     max: Int,
     enabled: Boolean = true,
     hint: String? = null,
+    info: TraitInfo.Info? = null,
     onRequest: (Int) -> Unit,
 ) {
     Row(Modifier.fillMaxWidth().heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).padding(end = 12.dp)) {
-            Text(label, style = MaterialTheme.typography.titleSmall, color = if (enabled) Palette.Bone else Palette.Ash,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            InfoTip(label, info, value) {
+                Text(label, style = MaterialTheme.typography.titleSmall, color = if (enabled) Palette.Bone else Palette.Ash,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
             if (hint != null) Hint(hint)
         }
         DotRating(value, max = max, enabled = enabled, dotSize = if (max > 5) 15.dp else 18.dp, onRequest = onRequest)
@@ -174,8 +186,69 @@ fun TraitRow(
 @Composable
 fun TraitRow(label: String, trait: Trait, vm: CharacterEditorViewModel, max: Int = 5, enabled: Boolean = true, mode: EditMode) {
     val hint = if (mode == EditMode.EXPERIENCE) vm.xpCost(trait)?.let { "+1 = $it PX" } else null
-    TraitRow(label, vm.value(trait), max, enabled, hint) { vm.request(trait, it) }
+    TraitRow(label, vm.value(trait), max, enabled, hint, TraitInfo.of(trait.infoKey)) { vm.request(trait, it) }
 }
+
+/** Clave de [TraitInfo] para cada rasgo. */
+val Trait.infoKey: String
+    get() = when (this) {
+        is Trait.Attr -> a.name
+        is Trait.Abil -> a.name
+        is Trait.Disc -> d.name
+        is Trait.Bg -> b.name
+        is Trait.Virt -> v.name
+        Trait.Humanity -> "HUMANITY"
+        Trait.Willpower -> "WILLPOWER"
+    }
+
+/**
+ * Al tocar [content] se abre un cartel con qué es el rasgo y qué significa cada nivel,
+ * con el nivel actual resaltado. Se cierra tocando afuera.
+ */
+@Composable
+fun InfoTip(title: String, info: TraitInfo.Info?, current: Int? = null, content: @Composable () -> Unit) {
+    if (info == null) { content(); return }
+    var open by remember { mutableStateOf(false) }
+    val density = LocalDensity.current
+    var anchorHeight by remember { mutableStateOf(0) }
+    Box(Modifier.onSizeChanged { anchorHeight = it.height }.clickable { open = true }) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Box(Modifier.weight(1f, fill = false)) { content() }
+            // Rombito que avisa que hay explicación.
+            Box(Modifier.size(5.dp).rotate(45f).background(Palette.DeepRed))
+        }
+        if (open) Popup(
+            alignment = Alignment.TopStart,
+            offset = IntOffset(0, anchorHeight + with(density) { 6.dp.roundToPx() }),
+            onDismissRequest = { open = false },
+            properties = PopupProperties(focusable = true),
+        ) {
+            Column(
+                Modifier.widthIn(max = 340.dp).popIn()
+                    .background(Brush.verticalGradient(listOf(Color(0xF61A0E10), Color(0xF60A0607))), SectionShape)
+                    .border(1.dp, Brush.verticalGradient(listOf(Palette.BloodBright, Palette.DeepRed)), SectionShape)
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(title, style = MaterialTheme.typography.titleMedium, color = Palette.BloodBright)
+                Text(info.desc, style = MaterialTheme.typography.bodyMedium, color = Palette.Bone)
+                if (info.levels.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    info.levels.forEachIndexed { i, line ->
+                        val here = current != null && levelOf(line, i) == current
+                        Text(
+                            line, style = MaterialTheme.typography.bodySmall,
+                            color = if (here) Palette.Gold else Palette.Ash,
+                            modifier = if (here) Modifier.background(Color(0x334A070D)).padding(horizontal = 4.dp) else Modifier.padding(horizontal = 4.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** "3: Bueno…" → 3; si la línea no empieza con número, se usa su posición. */
+private fun levelOf(line: String, index: Int) = Regex("""^\s*(\d+)""").find(line)?.groupValues?.get(1)?.toInt() ?: (index + 1)
 
 /** Valor con − y + a los costados, ancho fijo para que no salte al cambiar de cifra. */
 @Composable
@@ -202,7 +275,7 @@ private fun RoundButton(text: String, enabled: Boolean, size: Dp = 36.dp, onClic
 }
 
 @Composable
-fun <T> Picker(label: String, value: T?, options: List<T>, text: (T) -> String, onPick: (T) -> Unit) {
+fun <T> Picker(label: String, value: T?, options: List<T>, text: (T) -> String, describe: (T) -> String? = { null }, onPick: (T) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box(Modifier.fillMaxWidth()) {
         Row(
@@ -219,9 +292,20 @@ fun <T> Picker(label: String, value: T?, options: List<T>, text: (T) -> String, 
             Icon(Icons.Filled.ArrowDropDown, null, tint = Palette.Ash)
         }
         DropdownMenu(open, { open = false }) {
-            options.forEach { o -> DropdownMenuItem(text = { Text(text(o)) }, onClick = { onPick(o); open = false }) }
+            options.forEach { o ->
+                DropdownMenuItem(
+                    text = {
+                        Column(Modifier.widthIn(max = 360.dp)) {
+                            Text(text(o), style = MaterialTheme.typography.titleSmall)
+                            describe(o)?.let { Hint(it) }
+                        }
+                    },
+                    onClick = { onPick(o); open = false },
+                )
+            }
         }
     }
+    value?.let(describe)?.let { Hint(it, modifier = Modifier.padding(top = 6.dp, start = 4.dp)) }
 }
 
 /** Dato de solo lectura: nombre gris a la izquierda, valor hueso a la derecha. */
